@@ -277,6 +277,7 @@ describe('core plugin protocol', () => {
       'IngestSourceAdapter',
       'LibraryPublisher',
       'LibraryViewer',
+      'PreProductionDesk',
       'OperatorBackend',
       'EngineBackend',
     ]);
@@ -284,6 +285,7 @@ describe('core plugin protocol', () => {
       'resolveIngestSource',
       'publishAssets',
       'serveLibraryView',
+      'runPreProductionDesk',
     ]);
     assert.equal(PGP_PLUGIN_CONTRACT_VERSION, 1);
     assert.equal(INGEST_SOURCE_TYPE_PATTERN.test('UeBridgeExport'), true);

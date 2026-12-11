@@ -11,12 +11,13 @@
  *   export-world --ingest-source=<Type> --ingest-root=<dir> --out-dir=<dir>
  *                [--style=Realistic|SemiStylized|Stylized|Painterly] [--max-depth=1..3]
  *                [--bake-resolution=256|512] [--json]
+ *   desk      --project=<dir> --action=<Type> [...]     advance a pre-production desk
  *   run       [--backend=<id>] [--max-depth=1..3] [--out-dir=<relative path>] [--json]
  *
  * Exit codes: 0 = success, 1 = validation/runtime failure, 2 = usage error.
  */
 
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,6 +46,14 @@ import {
   createStudioRuntime,
   correlateSkillsIndex,
 } from './operators/index.mjs';
+import { createDeskDocument } from '../plugins/preproduction_desk/desk_document.mjs';
+import {
+  DESK_RELATIVE_PATH,
+  readDeskDocument,
+  writeDeskDocument,
+} from '../plugins/preproduction_desk/desk_store.mjs';
+import { DESK_DECISION_TYPES } from '../plugins/preproduction_desk/desk_vocabulary.mjs';
+import { DESK_ACTION_TYPES } from '../plugins/preproduction_desk/plugin.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -91,6 +100,15 @@ Commands:
                                               form publishes an ingested package with no hand-made items
   view      --library=<dir> [--port=19860] [--host=127.0.0.1] [--json]
                                               Serve a library to the browser; the viewer is a plugin
+  desk      --project=<dir> [--action=OpenThread|PostMessage|ProposeDraftCard|DecideDraftCard|ArchiveThread|SetWorldBlueprint|DeriveOnly]
+            [--blueprint=<json-file>]
+            [--thread=<id>] [--title=<text>] [--topic=<Creative|Narrative|Art|Technical|Production>]
+            [--body=<text>] [--role=<participantRoleType>] [--card=<cardId>]
+            [--decision=Commit|Hold|Discard] [--rationale=<text>]
+            [--card-type=<Type>] [--statement=<text>] [--style=<StyleType>] [--json]
+                                              Advance a project's pre-production desk through a plugin,
+                                              persist it, and print the intent contract and the
+                                              blockout guideline it implies
   export-world --ingest-source=<Type> --ingest-root=<dir> --out-dir=<dir>
               [--style=Realistic|SemiStylized|Stylized|Painterly] [--max-depth=1..3]
               [--bake-resolution=256|512] [--json]
@@ -584,6 +602,207 @@ async function commandView(flags) {
 }
 
 /**
+ * Read one flag that an action cannot run without.
+ *
+ * A missing argument is a usage error rather than a session error: the desk verb would fail with a
+ * validator complaint about `undefined`, which describes the document instead of the command line.
+ */
+function requireDeskFlag(flags, name, actionType) {
+  const value = flagValue(flags, name, null);
+  if (value === null) {
+    throw new CliUsageError(`desk --action=${actionType} requires --${name}=<value>`);
+  }
+  if (value === true) {
+    throw new CliUsageError(`--${name} requires a value, e.g. --${name}=<value>`);
+  }
+  if (value.length === 0) {
+    throw new CliUsageError(`--${name} must not be empty`);
+  }
+  return value;
+}
+
+/** Read one optional text flag; `null` when it was not passed at all. */
+function optionalDeskFlag(flags, name) {
+  const value = flagValue(flags, name, null);
+  if (value === null) {
+    return null;
+  }
+  if (value === true) {
+    throw new CliUsageError(`--${name} requires a value, e.g. --${name}=<text>`);
+  }
+  return value;
+}
+
+/**
+ * Translate the command line into the one action object the desk hook accepts.
+ *
+ * The mapping is deliberately thin: flags carry the payload fields the session verb reads by name,
+ * and this function only decides which of them an action needs. It does not validate the payload
+ * beyond that - the desk document validator is the single authority for what a thread, a card or a
+ * decision may look like, and a second opinion here would drift from it.
+ *
+ * The one rule worth stating is authorship: a message written with `--role` is an agent speaking in
+ * that seat, and a message written without it is the human speaking for themselves. That is exactly
+ * the pairing (`Human` => role `null`, `Agent` => a declared role) the document enforces, so the CLI
+ * can never produce a message the desk would have to reject.
+ */
+function buildDeskAction(flags, actionType) {
+  const action = { actionType };
+  if (actionType === 'DeriveOnly') {
+    return action;
+  }
+  if (actionType === 'SetWorldBlueprint') {
+    // The blueprint is the one desk field with structure; taking it from a file keeps the flags flat
+    // and lets the caller keep the blueprint under version control beside the project.
+    const blueprintPath = optionalDeskFlag(flags, 'blueprint');
+    if (blueprintPath === null) {
+      throw new CliUsageError('--action=SetWorldBlueprint requires --blueprint=<json-file>');
+    }
+    let blueprint;
+    try {
+      blueprint = JSON.parse(readFileSync(path.resolve(process.cwd(), blueprintPath), 'utf8'));
+    } catch (error) {
+      throw new CliUsageError(`--blueprint could not be read as JSON: ${error.message}`);
+    }
+    if (!isPlainObject(blueprint)) {
+      throw new CliUsageError('--blueprint must contain a JSON object');
+    }
+    action.worldBoundsMeters = blueprint.worldBoundsMeters;
+    action.designSpineNotes = blueprint.designSpineNotes;
+    action.biomeRegions = blueprint.biomeRegions;
+    return action;
+  }
+  action.threadId = requireDeskFlag(flags, 'thread', actionType);
+
+  if (actionType === 'OpenThread') {
+    action.title = requireDeskFlag(flags, 'title', actionType);
+    action.topicType = requireDeskFlag(flags, 'topic', actionType);
+  } else if (actionType === 'PostMessage') {
+    action.body = requireDeskFlag(flags, 'body', actionType);
+    const participantRoleType = optionalDeskFlag(flags, 'role');
+    action.authorType = participantRoleType === null ? 'Human' : 'Agent';
+    action.participantRoleType = participantRoleType;
+  } else if (actionType === 'ProposeDraftCard') {
+    action.cardType = requireDeskFlag(flags, 'card-type', actionType);
+    action.statement = requireDeskFlag(flags, 'statement', actionType);
+  } else if (actionType === 'DecideDraftCard') {
+    action.cardId = requireDeskFlag(flags, 'card', actionType);
+    action.decisionType = requireDeskFlag(flags, 'decision', actionType);
+    if (!DESK_DECISION_TYPES.includes(action.decisionType)) {
+      throw new CliUsageError(
+        `--decision must be one of ${DESK_DECISION_TYPES.join(' / ')}, received "${action.decisionType}"`,
+      );
+    }
+    action.decisionRationale = optionalDeskFlag(flags, 'rationale');
+  }
+  return action;
+}
+
+/**
+ * Advance a project's pre-production desk by one action.
+ *
+ * The desk is the third entry into the pipeline (after ingest and publish): a human discussion that
+ * becomes pipeline input. It lives with the project, not with this repository, so the command reads
+ * `.maho-studio/desk/desk.json` from `--project`, hands the document and the requested action to the
+ * one desk plugin the registry has, writes the advanced document back, and prints the derived pair.
+ *
+ * Two behaviours are worth spelling out because they are what keeps the command honest:
+ *   - `DeriveOnly` is the action that changes nothing, so nothing is written: the pair is recomputed
+ *     from the desk on disk and the file's bytes stay identical. A project that has no desk yet has
+ *     nothing to derive from, and is told so instead of being handed an invented empty document.
+ *   - A desk that has not concluded enough to hand off a contract and a guideline is NOT an error:
+ *     `ok` reports that state and `refusals` says why. The exit code reports whether the command ran,
+ *     so "open a thread" on a fresh project succeeds and prints `ok: false` with `CONTRACT_EMPTY`
+ *     rather than failing the shell.
+ */
+async function commandDesk(flags) {
+  const project = flagValue(flags, 'project', null);
+  if (typeof project !== 'string' || project.length === 0) {
+    throw new CliUsageError('desk requires --project=<dir>');
+  }
+  const actionType = flagValue(flags, 'action', null);
+  if (typeof actionType !== 'string' || actionType.length === 0) {
+    throw new CliUsageError(
+      `desk requires --action=<Type>; expected one of ${DESK_ACTION_TYPES.join(', ')}`,
+    );
+  }
+  if (!DESK_ACTION_TYPES.includes(actionType)) {
+    throw new CliUsageError(
+      `unknown desk action "${actionType}"; expected one of ${DESK_ACTION_TYPES.join(', ')}`,
+    );
+  }
+  const action = buildDeskAction(flags, actionType);
+  const projectDirectory = path.resolve(process.cwd(), project);
+
+  // The desk is resolved through the registry, so replacing the methodology is a plugin swap rather
+  // than a CLI change. A build with no desk installed says so instead of printing an empty desk.
+  const registry = await loadStudioPlugins();
+  if (registry.preProductionDeskPluginId === null) {
+    process.stderr.write(
+      'no plugin provides a pre-production desk; install a PreProductionDesk plugin\n',
+    );
+    return 1;
+  }
+
+  let desk = readDeskDocument(projectDirectory);
+  if (desk === null) {
+    if (actionType === 'DeriveOnly') {
+      throw new CliUsageError(
+        `no desk at "${DESK_RELATIVE_PATH}" under "${project}"; run an action that changes the desk first, e.g. --action=OpenThread`,
+      );
+    }
+    // A project that has never opened a lounge starts one here. Its identity is the project
+    // directory's own name, so the desk id is stable for a given project and needs no extra flag.
+    const styleType = flagValue(flags, 'style', 'Realistic');
+    if (typeof styleType !== 'string' || !STYLE_TYPES.includes(styleType)) {
+      throw new CliUsageError(`--style must be one of ${STYLE_TYPES.join(' / ')}`);
+    }
+    desk = createDeskDocument({ projectName: path.basename(projectDirectory), styleType });
+  }
+
+  const derived = await registry.runPreProductionDesk({ desk, action });
+  if (actionType !== 'DeriveOnly') {
+    await writeDeskDocument(projectDirectory, derived.desk);
+  }
+
+  const threads = derived.desk.threads;
+  const cards = threads.flatMap((thread) => thread.draftCards);
+  const payload = {
+    ok: derived.contract !== null && derived.guideline !== null,
+    deskId: derived.desk.deskId,
+    threadCount: threads.length,
+    messageCount: threads.reduce((total, thread) => total + thread.messages.length, 0),
+    cardCount: cards.length,
+    committedCardCount: cards.filter((card) => card.statusType === 'Committed').length,
+    contract: derived.contract,
+    guideline: derived.guideline,
+    refusals: derived.refusals,
+    deskPath: DESK_RELATIVE_PATH,
+  };
+  if (flags.has('json')) {
+    printJson(payload);
+    return 0;
+  }
+  process.stdout.write(`desk ${payload.deskId}  (${payload.deskPath})\n`);
+  process.stdout.write(
+    `  threads=${payload.threadCount} messages=${payload.messageCount} cards=${payload.cardCount} committed=${payload.committedCardCount}\n`,
+  );
+  process.stdout.write(
+    `  contract:  ${derived.contract === null ? '<not derivable yet>' : derived.contract.contractId}\n`,
+  );
+  process.stdout.write(
+    `  guideline: ${derived.guideline === null ? '<not derivable yet>' : derived.guideline.guidelineId}\n`,
+  );
+  process.stdout.write(
+    `  desk file: ${actionType === 'DeriveOnly' ? 'unchanged (DeriveOnly writes nothing)' : 'written'}\n`,
+  );
+  for (const refusal of derived.refusals) {
+    process.stdout.write(`  ${refusal.source} ${refusal.code}: ${refusal.message}\n`);
+  }
+  return 0;
+}
+
+/**
  * Export a native Maho Engine world package.
  *
  * The stage chain is deliberately NOT `runPgpPipeline`: a world package needs the declared scene,
@@ -778,6 +997,8 @@ async function main(argv) {
       return commandPublish(flags);
     case 'view':
       return commandView(flags);
+    case 'desk':
+      return commandDesk(flags);
     case 'export-world':
       return commandExportWorld(flags);
     case 'run':

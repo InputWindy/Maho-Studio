@@ -32,7 +32,11 @@ import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 import { PgpError, assertNoMachinePath, containsMachinePath, contentHash, isPlainObject } from './canonical.mjs';
-import { ASSET_SOURCE_PACKAGE_SCHEMA, validateAssetSourcePackage } from './ir_schemas.mjs';
+import {
+  ASSET_SOURCE_PACKAGE_SCHEMA,
+  BLOCKOUT_GUIDELINE_SCHEMA,
+  validateAssetSourcePackage,
+} from './ir_schemas.mjs';
 
 /** The plugin protocol version. Bumped only by a breaking manifest or hook change. */
 export const PGP_PLUGIN_CONTRACT_VERSION = 1;
@@ -58,18 +62,25 @@ export const PLUGIN_FAMILY_TYPES = Object.freeze([
   'IngestSourceAdapter',
   'LibraryPublisher',
   'LibraryViewer',
+  'PreProductionDesk',
   'OperatorBackend',
   'EngineBackend',
 ]);
 
 /** The closed set of hooks a plugin may implement. */
-export const PLUGIN_HOOK_NAMES = Object.freeze(['resolveIngestSource', 'publishAssets', 'serveLibraryView']);
+export const PLUGIN_HOOK_NAMES = Object.freeze([
+  'resolveIngestSource',
+  'publishAssets',
+  'serveLibraryView',
+  'runPreProductionDesk',
+]);
 
 /** The hooks a family must implement. A plugin may implement more known hooks than required. */
 export const REQUIRED_HOOKS_BY_FAMILY_TYPE = Object.freeze({
   IngestSourceAdapter: Object.freeze(['resolveIngestSource']),
   LibraryPublisher: Object.freeze(['publishAssets']),
   LibraryViewer: Object.freeze(['serveLibraryView']),
+  PreProductionDesk: Object.freeze(['runPreProductionDesk']),
   OperatorBackend: Object.freeze([]),
   EngineBackend: Object.freeze([]),
 });
@@ -129,6 +140,23 @@ const MANIFEST_KEYS = Object.freeze([
   'pluginFamilyType',
   'entryModule',
   'capabilities',
+]);
+
+/**
+ * The frozen document schemas a plugin is allowed to declare as its own output.
+ *
+ * This is a CLOSED set on purpose: `emittedSchemaTypes` is a promise the pipeline will validate, so a
+ * plugin that names a schema nothing here can check would be claiming an output no consumer can trust.
+ * Every member is a schema this build actually ships a validator for.
+ *
+ *   - `asset_source_package` : an ingest adapter's output (the library's input).
+ *   - `intent_contract`      : the pre-production desk's distilled intent.
+ *   - `blockout_guideline`   : the pre-production desk's hand-off into Stage 1.
+ */
+const PLUGIN_EMITTABLE_SCHEMA_TYPES = Object.freeze([
+  ASSET_SOURCE_PACKAGE_SCHEMA,
+  'maho.pgp.intent_contract/v1',
+  BLOCKOUT_GUIDELINE_SCHEMA,
 ]);
 
 const CAPABILITY_KEYS = Object.freeze([
@@ -241,10 +269,10 @@ export function validatePluginManifest(manifest) {
     violations.push({ path: 'capabilities.emittedSchemaTypes', message: 'must be an array of schema types' });
   } else {
     for (const schemaType of emitted) {
-      if (schemaType !== ASSET_SOURCE_PACKAGE_SCHEMA) {
+      if (!PLUGIN_EMITTABLE_SCHEMA_TYPES.includes(schemaType)) {
         violations.push({
           path: 'capabilities.emittedSchemaTypes',
-          message: `"${String(schemaType)}" is not a frozen pipeline schema this build accepts (${ASSET_SOURCE_PACKAGE_SCHEMA})`,
+          message: `"${String(schemaType)}" is not a frozen pipeline schema this build accepts (${PLUGIN_EMITTABLE_SCHEMA_TYPES.join(', ')})`,
         });
       }
     }
@@ -417,6 +445,8 @@ export class PluginRegistry {
 
   #viewTargetTypeToPluginId;
 
+  #deskPluginId = null;
+
   #frozen;
 
   /**
@@ -470,7 +500,19 @@ export class PluginRegistry {
         );
       }
     }
+    // A pre-production desk is the ONE place a project's intent is authored, so two of them would be
+    // two answers to the same question. The claim is exclusive by family rather than by a capability
+    // list: the family itself says what it is, and there is no target type to disagree about.
+    if (plugin.manifest.pluginFamilyType === 'PreProductionDesk' && this.#deskPluginId !== null) {
+      throw new PgpPluginError(
+        `plugin "${this.#deskPluginId}" already provides the pre-production desk`,
+        { code: 'DUPLICATE_PREPRODUCTION_DESK', details: { owner: this.#deskPluginId, claimant: pluginId } },
+      );
+    }
     this.#plugins.set(pluginId, plugin);
+    if (plugin.manifest.pluginFamilyType === 'PreProductionDesk') {
+      this.#deskPluginId = pluginId;
+    }
     for (const sourceType of plugin.manifest.capabilities.ingestSourceTypes) {
       this.#sourceTypeToPluginId.set(sourceType, pluginId);
     }
@@ -557,6 +599,38 @@ export class PluginRegistry {
     }
     const plugin = this.#plugins.get(owner);
     return plugin.hooks.serveLibraryView({ ...request, pluginId: owner });
+  }
+
+  /** @returns {string | null} the plugin that owns pre-production, or `null` when none is installed. */
+  get preProductionDeskPluginId() {
+    return this.#deskPluginId;
+  }
+
+  /** @param {string} pluginId @returns {boolean} */
+  isPreProductionDesk(pluginId) {
+    return this.#deskPluginId === pluginId;
+  }
+
+  /**
+   * Advance the pre-production desk by one action.
+   *
+   * The desk is the one hook whose subject is a HUMAN decision rather than an external format, so the
+   * registry neither validates the document nor interprets the action: it routes to the single plugin
+   * that claimed the family and hands the result back untouched. A build with no desk installed is a
+   * supported build, and says so instead of failing on a missing route.
+   *
+   * @param {object} request `{ desk, action }`
+   * @returns {Promise<object>}
+   */
+  async runPreProductionDesk(request) {
+    if (this.#deskPluginId === null) {
+      throw new PgpPluginError(
+        'no plugin provides a pre-production desk; install one to author intent from a discussion',
+        { code: 'NO_PREPRODUCTION_DESK', details: {} },
+      );
+    }
+    const plugin = this.#plugins.get(this.#deskPluginId);
+    return plugin.hooks.runPreProductionDesk({ ...request, pluginId: this.#deskPluginId });
   }
 
   /**

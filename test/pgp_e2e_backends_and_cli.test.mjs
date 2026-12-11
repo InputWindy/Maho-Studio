@@ -650,6 +650,17 @@ test('the exact delivery inventory exists', () => {
     'test/maho_material_emitter.test.mjs',
     'test/maho_world_export.test.mjs',
     'test/plugin_asset_library_viewer.test.mjs',
+    'plugins/preproduction_desk/plugin.json',
+    'plugins/preproduction_desk/plugin.mjs',
+    'plugins/preproduction_desk/desk_vocabulary.mjs',
+    'plugins/preproduction_desk/desk_document.mjs',
+    'plugins/preproduction_desk/desk_session.mjs',
+    'plugins/preproduction_desk/desk_store.mjs',
+    'plugins/preproduction_desk/contract_derivation.mjs',
+    'plugins/preproduction_desk/blockout_derivation.mjs',
+    'plugins/preproduction_desk/README.md',
+    'test/plugin_preproduction_desk.test.mjs',
+    'docs/PREPRODUCTION_DESK_PLUGIN_SPEC.md',
   ];
   for (const relativePath of expected) {
     const absolutePath = path.join(REPO_ROOT, ...relativePath.split('/'));

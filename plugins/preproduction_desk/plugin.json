@@ -1,0 +1,18 @@
+{
+  "schemaType": "maho.pgp.plugin_manifest/v1",
+  "schemaVersion": 1,
+  "pluginContractVersion": 1,
+  "pluginId": "preproduction-desk",
+  "displayName": "Pre-production desk (lounge)",
+  "pluginFamilyType": "PreProductionDesk",
+  "entryModule": "plugin.mjs",
+  "capabilities": {
+    "ingestSourceTypes": [],
+    "publishTargetTypes": [],
+    "viewTargetTypes": [],
+    "emittedSchemaTypes": ["maho.pgp.intent_contract/v1", "maho.pgp.blockout_guideline/v1"],
+    "requiresHostApplication": false,
+    "hostApplicationNote": "Runs on the Node standard library alone: the desk document, the intent contract and the blockout guideline are all computed in-process, so no host application, build step or running engine is required.",
+    "isolationNote": "Persists one desk document inside the project directory and nothing else: it never writes into the asset library or the pipeline source tree, starts no process, and opens no network port."
+  }
+}
