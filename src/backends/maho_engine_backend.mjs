@@ -637,6 +637,45 @@ const BENCHMARK_CAMERA_FAR_Z = 5000.0;
 const OVERVIEW_ELEVATION_DEGREES = 35;
 const OVERVIEW_AZIMUTH_DEGREES = 45;
 
+/** Id and display name of the close-up pose, which frames the densest part of the content. */
+const CLOSEUP_CAMERA_ID = 'cam_closeup';
+const CLOSEUP_CAMERA_NAME = 'CloseUp';
+
+/**
+ * Neighbourhood radius the close-up pose uses to find where the content actually is, in metres.
+ *
+ * A world box answers "how far apart is the farthest pair", which is the wrong question for a
+ * scatter of 1 m props over a 1 400 m plain: the overview pose that frames the BOX then renders the
+ * content as sub-pixel speckle. The close-up pose therefore frames the densest NEIGHBOURHOOD
+ * instead, and this radius is the scale at which "neighbourhood" is asked. It is a fixed metric
+ * distance rather than a fraction of the box on purpose - a fraction would re-scale with the map and
+ * answer a different question on every scene.
+ */
+const CLOSEUP_CLUSTER_RADIUS_METERS = 25;
+
+/**
+ * Smallest half-extent the close-up pose will frame, in metres.
+ *
+ * A cluster of one 0.6 m blade of grass would otherwise put the camera 1.5 m from a single vertex
+ * with the rest of the level outside the lens. The floor keeps the pose legible: it frames a room,
+ * not a point.
+ */
+const CLOSEUP_MIN_RADIUS_METERS = 6;
+
+/** How far back the close-up pose stands, as a multiple of the framed half-extent. */
+const CLOSEUP_DISTANCE_SCALE = 2.6;
+
+/**
+ * How many subject radii the close-up pose frames, i.e. how much air is kept around the subject.
+ *
+ * `1.0` would touch the subject's own bounding sphere with the frame edges; a little headroom is what
+ * makes the object read as an object instead of as a cut-out that fills the picture.
+ */
+const CLOSEUP_SUBJECT_RADIUS_SCALE = 1.6;
+
+/** Elevation of the close-up pose, in degrees (lower than the overview: the content is at eye level). */
+const CLOSEUP_ELEVATION_DEGREES = 18;
+
 /**
  * Eye height of the reference first-person view above the GROUNDED player start, in metres.
  *
@@ -932,7 +971,7 @@ function farthestWorldCornerDistance(position, worldBounds) {
  * @param {Array<{ name: string, position: number[], yawRadians: number }>} playerStarts
  * @returns {Array<object>} `benchmarkCameras[]` records in the shape `ManifestParser.cpp` reads
  */
-function buildWorldBenchmarkCameras(worldBounds, playerStarts) {
+function buildWorldBenchmarkCameras(worldBounds, playerStarts, instancePositions = []) {
   const centre = [
     (worldBounds.min[0] + worldBounds.max[0]) / 2,
     (worldBounds.min[1] + worldBounds.max[1]) / 2,
@@ -1030,7 +1069,197 @@ function buildWorldBenchmarkCameras(worldBounds, playerStarts) {
       nearZ: roundMetric(BENCHMARK_CAMERA_NEAR_Z, CAMERA_METRES_DECIMALS),
       farZ: farPlaneFor(eye),
     },
+    buildCloseUpCamera(instancePositions, centre, metres, farPlaneFor),
   ];
+}
+
+/**
+ * The close-up pose: the densest neighbourhood of INSTANCES, not the world box.
+ *
+ * WHY THIS POSE EXISTS. The overview pose answers "how big is the map"; the entry pose answers "what
+ * does the spawn see". Neither answers "does the content look right", and on a scene whose objects
+ * are small relative to its extents that question is the only one a reviewer actually asks. The
+ * close-up pose is therefore the one pose whose framing is derived from where the geometry IS.
+ *
+ * The neighbourhood is chosen deterministically: walk the instances in the order the caller produced
+ * them (already sorted by entity id), count how many others fall inside
+ * `CLOSEUP_CLUSTER_RADIUS_METERS`, and keep the first instance with the highest count. Ties resolve
+ * to the earlier instance, so the same scene always yields the same pose, and no clock, hash
+ * iteration order or floating-point summation order can move it.
+ *
+ * @param {number[][]} instancePositions every instance origin, in metres
+ * @param {number[]} worldCentre the world-box centre, used only when the scene carries no instances
+ * @param {(vector: number[]) => number[]} metres rounds one metric triple
+ * @param {(position: number[]) => number} farPlaneFor the far plane that reaches the framed geometry
+ * @returns {object} one `benchmarkCameras[]` record
+ */
+function buildCloseUpCamera(instanceRecords, worldCentre, metres, farPlaneFor) {
+  const records = (Array.isArray(instanceRecords) ? instanceRecords : [])
+    .filter(
+      (record) =>
+        record !== null
+        && typeof record === 'object'
+        && Array.isArray(record.position)
+        && record.position.every((component) => Number.isFinite(component)),
+    )
+    .map((record) => ({
+      position: record.position,
+      radiusMeters: Number.isFinite(record.radiusMeters) ? Math.max(record.radiusMeters, 0) : 0,
+      heightMeters: Number.isFinite(record.heightMeters) ? Math.max(record.heightMeters, 0) : 0,
+    }))
+    .sort((left, right) =>
+      left.position[0] - right.position[0]
+      || left.position[2] - right.position[2]
+      || left.position[1] - right.position[1],
+    );
+  if (records.length === 0) {
+    // No instance to cluster around: the pose degenerates to the world centre at the minimum radius,
+    // which is still a legal, finite pose rather than a camera with no subject at all.
+    return closeUpRecord(worldCentre, metres, farPlaneFor, CLOSEUP_MIN_RADIUS_METERS);
+  }
+
+  // SCORE BY OCCUPIED VOLUME, NOT BY COUNT.
+  //
+  // A volume goes as the cube of the radius, so one 9 m building outweighs roughly ten thousand
+  // 0.2 m billboards. That is the ratio a reviewer's eye uses: a frame full of billboards reads as
+  // empty even when it holds twenty of them, while three buildings read as a place. Scoring by count
+  // is what produced a close-up of three specks on the first attempt.
+  const radiusSquared = CLOSEUP_CLUSTER_RADIUS_METERS * CLOSEUP_CLUSTER_RADIUS_METERS;
+  let bestIndex = 0;
+  let bestScore = -1;
+  for (let index = 0; index < records.length; index += 1) {
+    const anchor = records[index].position;
+    let score = 0;
+    for (const other of records) {
+      const dx = other.position[0] - anchor[0];
+      const dz = other.position[2] - anchor[2];
+      if (dx * dx + dz * dz > radiusSquared) {
+        continue;
+      }
+      score += other.radiusMeters ** 3;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestIndex = index;
+    }
+  }
+
+  // The framed subject is the LARGEST object of the winning neighbourhood, with its neighbours as
+  // context. Framing the neighbourhood's AABB instead would push the camera back by the distance
+  // BETWEEN the objects, which is exactly the mistake the world-box overview makes at map scale.
+  const anchor = records[bestIndex].position;
+  let subject = records[bestIndex];
+  const clusterCentre = [anchor[0], anchor[1], anchor[2]];
+  let memberCount = 0;
+  for (const other of records) {
+    const dx = other.position[0] - anchor[0];
+    const dz = other.position[2] - anchor[2];
+    if (dx * dx + dz * dz > radiusSquared) {
+      continue;
+    }
+    memberCount += 1;
+    // The SUBJECT is the tallest member, not the widest: a 60 x 80 m water plane has the largest
+    // bounding sphere in most scenes and reads as nothing at all seen edge-on, while a 9 m building
+    // is what a reviewer means by "the content". Height is the one extent that survives every view
+    // direction, which is why it decides what the shot is OF.
+    if (other.heightMeters > subject.heightMeters) {
+      subject = other;
+    }
+    clusterCentre[0] += other.position[0];
+    clusterCentre[1] += other.position[1];
+    clusterCentre[2] += other.position[2];
+  }
+  clusterCentre[0] /= memberCount;
+  clusterCentre[1] /= memberCount;
+  clusterCentre[2] /= memberCount;
+
+  // The subject alone decides the distance, with a floor so a cluster of pebbles still frames a room.
+  const framedRadius = Math.max(
+    subject.heightMeters * CLOSEUP_SUBJECT_RADIUS_SCALE,
+    CLOSEUP_MIN_RADIUS_METERS,
+  );
+  // Aim at the SUBJECT (the thing worth looking at), lifted by its own radius so the shot is not of
+  // its base, but keep the neighbourhood centre as the standing point so the context stays in frame.
+  const target = [
+    subject.position[0],
+    subject.position[1] + subject.heightMeters * 0.5,
+    subject.position[2],
+  ];
+  // The orbit centre is the TARGET, never the neighbourhood centroid: standing the camera on the
+  // centroid and aiming at the subject pulls the camera back by the distance BETWEEN the two, which
+  // is the same 'frame the spread, not the thing' mistake at a smaller scale.
+  return closeUpRecord(target, metres, farPlaneFor, framedRadius);
+}
+
+/**
+ * The bounding-sphere radius of one mesh's local collision proxies.
+ *
+ * The proxies are the compile stage's own statement of how big the mesh is
+ * (`op.mesh.build_collision_proxies`), so this is a measurement of the artifact rather than an
+ * assumption from the name. A mesh with no usable proxy answers `0`, which the cluster score then
+ * discounts: an unmeasured object must never outrank a measured one.
+ *
+ * @param {object[] | undefined} collisionProxies
+ * @returns {number} radius in metres, `0` when nothing usable was recorded
+ */
+function boundingSphereRadiusOfProxies(collisionProxies) {
+  if (!Array.isArray(collisionProxies)) {
+    return { radius: 0, height: 0 };
+  }
+  let radius = 0;
+  let height = 0;
+  for (const proxy of collisionProxies) {
+    if (proxy === null || typeof proxy !== 'object') {
+      continue;
+    }
+    if (
+      !Array.isArray(proxy.min)
+      || !Array.isArray(proxy.max)
+      || proxy.min.length !== 3
+      || proxy.max.length !== 3
+      || !proxy.min.every(Number.isFinite)
+      || !proxy.max.every(Number.isFinite)
+    ) {
+      continue;
+    }
+    const half = [
+      (proxy.max[0] - proxy.min[0]) / 2,
+      (proxy.max[1] - proxy.min[1]) / 2,
+      (proxy.max[2] - proxy.min[2]) / 2,
+    ];
+    radius = Math.max(radius, Math.hypot(half[0], half[1], half[2]));
+    height = Math.max(height, proxy.max[1] - proxy.min[1]);
+  }
+  return { radius, height };
+}
+
+/**
+ * Assemble one close-up record.
+ *
+ * The camera stands `CLOSEUP_DISTANCE_SCALE` framed radii from the TARGET, on the same `+X +Z`
+ * bearing the overview uses, at a shallower elevation. `standingPoint` is supplied separately from
+ * the target so the pose reads as a camera standing IN the neighbourhood looking AT the subject,
+ * rather than one orbiting the subject's own head.
+ */
+function closeUpRecord(target, metres, farPlaneFor, framedRadius, standingPoint = null) {
+  const elevation = CLOSEUP_ELEVATION_DEGREES * DEGREES_TO_RADIANS;
+  const azimuth = OVERVIEW_AZIMUTH_DEGREES * DEGREES_TO_RADIANS;
+  const distance = framedRadius * CLOSEUP_DISTANCE_SCALE;
+  const standing = Array.isArray(standingPoint) ? standingPoint : target;
+  const position = [
+    standing[0] + distance * Math.cos(elevation) * Math.sin(azimuth),
+    Math.max(standing[1], target[1] - framedRadius) + distance * Math.sin(elevation),
+    standing[2] + distance * Math.cos(elevation) * Math.cos(azimuth),
+  ];
+  return {
+    cameraId: CLOSEUP_CAMERA_ID,
+    name: CLOSEUP_CAMERA_NAME,
+    position: metres(position),
+    target: metres(target),
+    fovYRadians: BENCHMARK_CAMERA_FOV_Y_RADIANS,
+    nearZ: roundMetric(BENCHMARK_CAMERA_NEAR_Z, CAMERA_METRES_DECIMALS),
+    farZ: farPlaneFor(position),
+  };
 }
 
 /**
@@ -1605,7 +1834,26 @@ async function exportWorldPackage(request) {
   );
   // The review poses are derived from the FINAL box and the FINAL start, after every instance has
   // widened the box: a camera framed against the pre-instance box would cut off the outer geometry.
-  const benchmarkCameras = buildWorldBenchmarkCameras(worldBounds, playerStarts);
+  //
+  // The close-up pose additionally needs each instance's PHYSICAL SIZE, not just its position: a
+  // scatter can put twenty 0.2 m billboards closer together than eight 9 m buildings, and a cluster
+  // scored by count alone then frames a constellation of specks. The radius here is the
+  // bounding-sphere radius of the mesh's own collision proxies, so "big" means big on screen.
+  const meshExtentById = new Map(
+    meshes.map((mesh) => [mesh.meshId, boundingSphereRadiusOfProxies(mesh.collisionProxies)]),
+  );
+  const benchmarkCameras = buildWorldBenchmarkCameras(
+    worldBounds,
+    playerStarts,
+    instances.map((instance) => {
+      const extent = meshExtentById.get(instance.meshId) ?? { radius: 0, height: 0 };
+      return {
+        position: instance.position,
+        radiusMeters: extent.radius,
+        heightMeters: extent.height,
+      };
+    }),
+  );
 
   const worldName = toWorldName(declaredScene.sceneId);
   const manifestPath = `${WORLD_MANIFEST_DIRECTORY}/${worldName}/${WORLD_MANIFEST_FILE_NAME}`;
