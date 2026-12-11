@@ -8,9 +8,10 @@
   "entryModule": "plugin.mjs",
   "capabilities": {
     "ingestSourceTypes": ["AssetLibraryCatalog"],
+    "publishTargetTypes": ["AssetLibraryCatalog"],
     "emittedSchemaTypes": ["maho.pgp.asset_source_package/v1"],
     "requiresHostApplication": false,
     "hostApplicationNote": "Reads a library directory with pure Node: a catalog index, one passport per entry, and the shipped meshes. It needs no renderer, no game engine and no viewer; previews are a browser concern, not a library one.",
-    "isolationNote": "May only read the library tree and emit an asset source package: it may not write into the library, rename an entry, or claim a preview or a geometry count it has not verified."
+    "isolationNote": "May read a library tree and publish into one it owns the shape of; it may not redefine the pipeline IR, claim a preview that no browser can draw, or record a geometry fact it has not measured from the shipped bytes."
   }
 }

@@ -595,6 +595,7 @@ test('the exact delivery inventory exists', () => {
     'plugins/asset_library/core/catalog.mjs',
     'plugins/asset_library/core/semantic_card.mjs',
     'plugins/asset_library/core/reader.mjs',
+    'plugins/asset_library/core/publisher.mjs',
     'plugins/asset_library/README.md',
     'src/support/glb_probe.mjs',
     'skills/index.json',
@@ -606,6 +607,7 @@ test('the exact delivery inventory exists', () => {
     'test/dcc_d3_executor_backend.test.mjs',
     'test/plugin_ue_bridge.test.mjs',
     'test/plugin_asset_library.test.mjs',
+    'test/plugin_asset_library_publish.test.mjs',
   ];
   for (const relativePath of expected) {
     const absolutePath = path.join(REPO_ROOT, ...relativePath.split('/'));

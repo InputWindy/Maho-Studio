@@ -21,6 +21,7 @@ import {
   INGEST_SOURCE_TYPE_PATTERN,
   PGP_PLUGIN_CONTRACT_VERSION,
   PLUGIN_FAMILY_TYPES,
+  PLUGIN_HOOK_NAMES,
   PLUGIN_MANIFEST_SCHEMA,
   PgpIngestSourceUnavailableError,
   PgpPluginError,
@@ -261,6 +262,7 @@ describe('core plugin protocol', () => {
     entryModule: 'plugin.mjs',
     capabilities: {
       ingestSourceTypes: ['FixtureExport'],
+      publishTargetTypes: [],
       emittedSchemaTypes: [ASSET_SOURCE_PACKAGE_SCHEMA],
       requiresHostApplication: false,
       hostApplicationNote: 'none',
@@ -270,7 +272,13 @@ describe('core plugin protocol', () => {
 
   test('the protocol surface is frozen and closed', () => {
     assert.equal(Object.isFrozen(PLUGIN_FAMILY_TYPES), true);
-    assert.deepEqual([...PLUGIN_FAMILY_TYPES], ['IngestSourceAdapter', 'OperatorBackend', 'EngineBackend']);
+    assert.deepEqual([...PLUGIN_FAMILY_TYPES], [
+      'IngestSourceAdapter',
+      'LibraryPublisher',
+      'OperatorBackend',
+      'EngineBackend',
+    ]);
+    assert.deepEqual([...PLUGIN_HOOK_NAMES], ['resolveIngestSource', 'publishAssets']);
     assert.equal(PGP_PLUGIN_CONTRACT_VERSION, 1);
     assert.equal(INGEST_SOURCE_TYPE_PATTERN.test('UeBridgeExport'), true);
     assert.equal(INGEST_SOURCE_TYPE_PATTERN.test('ue_bridge'), false);

@@ -44,25 +44,30 @@ export const PLUGIN_MANIFEST_SCHEMA = 'maho.pgp.plugin_manifest/v1';
 export const PLUGIN_MANIFEST_SCHEMA_VERSION = 1;
 
 /**
- * The closed set of plugin families. A family names the SEAM a plugin attaches to; adding one is a
- * core decision, not a plugin decision.
+ * The closed set of plugin families. A family names the PRIMARY seam a plugin attaches to; it does
+ * not cap which known hooks the plugin may also implement. The authoritative capability surface is
+ * the manifest's `capabilities` lists (`ingestSourceTypes` / `publishTargetTypes`), which say what a
+ * plugin actually consumes and produces.
  *
  *   IngestSourceAdapter - turns an external export into a frozen `asset_source_package`
+ *   LibraryPublisher    - writes assets into a library it owns the shape of
  *   OperatorBackend     - supplies execution bodies for existing frozen operators
  *   EngineBackend       - projects a compiled world onto a concrete game engine
  */
 export const PLUGIN_FAMILY_TYPES = Object.freeze([
   'IngestSourceAdapter',
+  'LibraryPublisher',
   'OperatorBackend',
   'EngineBackend',
 ]);
 
 /** The closed set of hooks a plugin may implement. */
-export const PLUGIN_HOOK_NAMES = Object.freeze(['resolveIngestSource']);
+export const PLUGIN_HOOK_NAMES = Object.freeze(['resolveIngestSource', 'publishAssets']);
 
-/** The only hook an `IngestSourceAdapter` must implement. */
+/** The hooks a family must implement. A plugin may implement more known hooks than required. */
 export const REQUIRED_HOOKS_BY_FAMILY_TYPE = Object.freeze({
   IngestSourceAdapter: Object.freeze(['resolveIngestSource']),
+  LibraryPublisher: Object.freeze(['publishAssets']),
   OperatorBackend: Object.freeze([]),
   EngineBackend: Object.freeze([]),
 });
@@ -126,6 +131,7 @@ const MANIFEST_KEYS = Object.freeze([
 
 const CAPABILITY_KEYS = Object.freeze([
   'ingestSourceTypes',
+  'publishTargetTypes',
   'emittedSchemaTypes',
   'requiresHostApplication',
   'hostApplicationNote',
@@ -228,8 +234,8 @@ export function validatePluginManifest(manifest) {
   }
 
   const emitted = capabilities.emittedSchemaTypes;
-  if (!Array.isArray(emitted) || emitted.length === 0) {
-    violations.push({ path: 'capabilities.emittedSchemaTypes', message: 'must declare at least one schema type' });
+  if (!Array.isArray(emitted)) {
+    violations.push({ path: 'capabilities.emittedSchemaTypes', message: 'must be an array of schema types' });
   } else {
     for (const schemaType of emitted) {
       if (schemaType !== ASSET_SOURCE_PACKAGE_SCHEMA) {
@@ -239,6 +245,32 @@ export function validatePluginManifest(manifest) {
         });
       }
     }
+  }
+
+  // A plugin that consumes an ingest source must declare the schema it emits; a pure publisher
+  // emits nothing into the pipeline and therefore declares an empty list.
+  const publishes = capabilities.publishTargetTypes;
+  const isIngestAdapter = manifest.pluginFamilyType === 'IngestSourceAdapter';
+  if (!Array.isArray(publishes)) {
+    violations.push({ path: 'capabilities.publishTargetTypes', message: 'must be an array of target types' });
+  } else {
+    if (new Set(publishes).size !== publishes.length) {
+      violations.push({ path: 'capabilities.publishTargetTypes', message: 'must not repeat a target type' });
+    }
+    for (const targetType of publishes) {
+      if (typeof targetType !== 'string' || !INGEST_SOURCE_TYPE_PATTERN.test(targetType)) {
+        violations.push({
+          path: 'capabilities.publishTargetTypes',
+          message: `"${String(targetType)}" must be PascalCase (e.g. "MyLibraryTarget")`,
+        });
+      }
+    }
+  }
+  if (isIngestAdapter && emitted.length === 0) {
+    violations.push({
+      path: 'capabilities.emittedSchemaTypes',
+      message: 'an ingest adapter must declare the schema it emits',
+    });
   }
 
   if (typeof capabilities.requiresHostApplication !== 'boolean') {
@@ -313,6 +345,21 @@ export function definePgpPlugin(definition) {
       );
     }
   }
+  // A declared capability without its hook would let a caller route a request to a plugin that
+  // cannot serve it, which is exactly the failure mode the manifest exists to prevent.
+  const claimedHookPairs = [
+    ['ingestSourceTypes', 'resolveIngestSource'],
+    ['publishTargetTypes', 'publishAssets'],
+  ];
+  for (const [capabilityKey, hookName] of claimedHookPairs) {
+    const claimed = manifest.capabilities?.[capabilityKey];
+    if (Array.isArray(claimed) && claimed.length > 0 && typeof hooks[hookName] !== 'function') {
+      throw new PgpPluginError(
+        `plugin "${manifest.pluginId}" claims ${capabilityKey} but implements no "${hookName}"`,
+        { code: 'CLAIMED_CAPABILITY_WITHOUT_HOOK', details: { capabilityKey, hookName } },
+      );
+    }
+  }
   assertNoMachinePath(manifest, `plugin manifest ${manifest.pluginId}`);
   return Object.freeze({ manifest: structuredClone(manifest), hooks: Object.freeze({ ...hooks }) });
 }
@@ -333,12 +380,16 @@ export class PluginRegistry {
     this.#plugins = new Map();
     /** @type {Map<string, string>} */
     this.#sourceTypeToPluginId = new Map();
+    /** @type {Map<string, string>} */
+    this.#targetTypeToPluginId = new Map();
     this.#frozen = false;
   }
 
   #plugins;
 
   #sourceTypeToPluginId;
+
+  #targetTypeToPluginId;
 
   #frozen;
 
@@ -373,9 +424,23 @@ export class PluginRegistry {
         );
       }
     }
+    // Two plugins writing into the same class of library would race on the same files. The claim is
+    // therefore exclusive, exactly like an ingest source.
+    for (const targetType of plugin.manifest.capabilities.publishTargetTypes) {
+      const owner = this.#targetTypeToPluginId.get(targetType);
+      if (owner !== undefined) {
+        throw new PgpPluginError(
+          `publish target type "${targetType}" is already claimed by plugin "${owner}"`,
+          { code: 'DUPLICATE_PUBLISH_TARGET_TYPE', details: { targetType, owner, claimant: pluginId } },
+        );
+      }
+    }
     this.#plugins.set(pluginId, plugin);
     for (const sourceType of plugin.manifest.capabilities.ingestSourceTypes) {
       this.#sourceTypeToPluginId.set(sourceType, pluginId);
+    }
+    for (const targetType of plugin.manifest.capabilities.publishTargetTypes) {
+      this.#targetTypeToPluginId.set(targetType, pluginId);
     }
     return this;
   }
@@ -413,6 +478,16 @@ export class PluginRegistry {
     return this.#sourceTypeToPluginId.has(ingestSourceType);
   }
 
+  /** @returns {string[]} */
+  listPublishTargetTypes() {
+    return [...this.#targetTypeToPluginId.keys()].sort();
+  }
+
+  /** @param {string} publishTargetType @returns {boolean} */
+  hasPublishTarget(publishTargetType) {
+    return this.#targetTypeToPluginId.has(publishTargetType);
+  }
+
   /**
    * Report what the loaded plugin set can do. Used by the CLI and by run reports; it never claims a
    * capability no plugin declared.
@@ -428,12 +503,14 @@ export class PluginRegistry {
         displayName: plugin.manifest.displayName,
         pluginFamilyType: plugin.manifest.pluginFamilyType,
         ingestSourceTypes: [...plugin.manifest.capabilities.ingestSourceTypes].sort(),
+        publishTargetTypes: [...plugin.manifest.capabilities.publishTargetTypes].sort(),
         emittedSchemaTypes: [...plugin.manifest.capabilities.emittedSchemaTypes].sort(),
         requiresHostApplication: plugin.manifest.capabilities.requiresHostApplication,
         hostApplicationNote: plugin.manifest.capabilities.hostApplicationNote,
         hooks: Object.keys(plugin.hooks).sort(),
       })),
       ingestSourceTypes: this.listIngestSourceTypes(),
+      publishTargetTypes: this.listPublishTargetTypes(),
     };
   }
 
@@ -513,6 +590,67 @@ export class PluginRegistry {
       pluginId,
       diagnostics: isPlainObject(produced.diagnostics) ? produced.diagnostics : {},
     };
+  }
+
+  /**
+   * Route a publish request to the plugin that owns that target shape.
+   *
+   * The core deliberately cannot inspect WHAT a publisher wrote: it knows only that the plugin
+   * claimed the target type and that the plugin reports what it did. Verifying a written library is
+   * the publisher's own obligation (it re-reads what it wrote through its reader), because only the
+   * plugin knows the format well enough to prove the round trip.
+   *
+   * @param {{ publishTargetType: string }} request
+   * @returns {Promise<{ publishTargetType: string, pluginId: string, report: object }>}
+   */
+  async publishAssets(request) {
+    if (!isPlainObject(request)) {
+      throw new PgpPluginError('publishAssets requires a request object', { code: 'INVALID_PUBLISH_REQUEST' });
+    }
+    const { publishTargetType } = request;
+    if (typeof publishTargetType !== 'string' || !INGEST_SOURCE_TYPE_PATTERN.test(publishTargetType)) {
+      throw new PgpPluginError(
+        `publishTargetType must be PascalCase, received "${String(publishTargetType)}"`,
+        { code: 'INVALID_PUBLISH_TARGET_TYPE' },
+      );
+    }
+    const pluginId = this.#targetTypeToPluginId.get(publishTargetType);
+    if (pluginId === undefined) {
+      throw new PgpPluginError(
+        `no plugin claims publish target type "${publishTargetType}"; registered targets: ${
+          this.listPublishTargetTypes().join(', ') || '<none>'
+        }`,
+        { code: 'PUBLISH_TARGET_TYPE_UNAVAILABLE', details: { publishTargetType } },
+      );
+    }
+    const plugin = this.#plugins.get(pluginId);
+    const hook = plugin.hooks.publishAssets;
+    if (typeof hook !== 'function') {
+      throw new PgpPluginError(`plugin "${pluginId}" claims "${publishTargetType}" but implements no hook`, {
+        code: 'MISSING_PLUGIN_HOOK',
+        details: { pluginId, publishTargetType },
+      });
+    }
+
+    let produced;
+    try {
+      produced = await hook({ ...request, publishTargetType });
+    } catch (error) {
+      if (error instanceof PgpError) {
+        throw error;
+      }
+      throw new PgpPluginError(
+        `plugin "${pluginId}" failed to publish into "${publishTargetType}": ${error?.message ?? String(error)}`,
+        { code: 'PUBLISH_FAILED', details: { pluginId, publishTargetType } },
+      );
+    }
+    if (!isPlainObject(produced) || !isPlainObject(produced.report)) {
+      throw new PgpPluginError(
+        `plugin "${pluginId}" returned no publish report for "${publishTargetType}"`,
+        { code: 'INVALID_PLUGIN_OUTPUT', details: { pluginId, publishTargetType } },
+      );
+    }
+    return { publishTargetType, pluginId, report: produced.report };
   }
 }
 

@@ -81,8 +81,17 @@ function identifierToken(value, fallback) {
   return token.length > 0 ? token : fallback;
 }
 
-/** Recursively collect every passport file below `root/Library`. */
-function findPassportFiles(rootDirectory) {
+/**
+ * Recursively collect every passport file below `root/Library`.
+ *
+ * Exported because the publisher must rebuild the catalog from what is on disk without going
+ * through the reader's index validation: a stale or invalid index is precisely the situation a
+ * rebuild is there to repair.
+ *
+ * @param {string} rootDirectory
+ * @returns {string[]} absolute paths, sorted
+ */
+export function listPassportFiles(rootDirectory) {
   const libraryRoot = path.join(rootDirectory, 'Library');
   if (!existsSync(libraryRoot) || !statSync(libraryRoot).isDirectory()) {
     return [];
@@ -172,7 +181,7 @@ export function readAssetLibrary(input) {
   }
 
   // ── 2. Discover passports. ──────────────────────────────────────────────────────────────────
-  const passportFiles = findPassportFiles(rootDirectory);
+  const passportFiles = listPassportFiles(rootDirectory);
   diagnostics.discoveredPassportCount = passportFiles.length;
   if (passportFiles.length === 0) {
     throw new AssetLibraryReadError(

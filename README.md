@@ -185,16 +185,16 @@ const compiled = await compileDeclaredSlot({
 | 冻结契约 | 内容 |
 |---|---|
 | `maho.pgp.plugin_manifest/v1` | `pluginId` / `pluginFamilyType` / `entryModule` / `capabilities`，字段封闭 |
-| `PLUGIN_FAMILY_TYPES` | `IngestSourceAdapter` \| `OperatorBackend` \| `EngineBackend`（封闭集） |
-| `PLUGIN_HOOK_NAMES` | `resolveIngestSource`（封闭钩子集） |
+| `PLUGIN_FAMILY_TYPES` | `IngestSourceAdapter` \| `LibraryPublisher` \| `OperatorBackend` \| `EngineBackend`（封闭集） |
+| `PLUGIN_HOOK_NAMES` | `resolveIngestSource` / `publishAssets`（封闭钩子集） |
 | `PLUGIN_CONTRACT_VERSION` | `1`，版本不符直接拒载 |
 
 三条硬约束：
 
 1. **插件不能重新定义 IR**：`emittedSchemaTypes` 只能落在管线已冻结的 schema 集内，
-   `ingestSourceType` 必须 PascalCase 且全局唯一；
+   `ingestSourceType` / `publishTargetType` 必须 PascalCase 且全局唯一；
 2. **核心对插件产出行使验收权**：`PluginRegistry` 用管线**同一个** schema 校验器验证插件产物，
-   插件漂移在接缝处失败，而不是污染下游；
+   插件漂移在接缝处失败，而不是污染下游；**声明了能力却没有实现对应钩子会直接拒载**；
 3. **装载失败不静默**：`plugins/*/plugin.json` 载入失败即抛错 —— 静默跳过会让管线行为取决于
    「哪个插件恰好能 import」。
 
@@ -210,8 +210,8 @@ node src/cli.mjs decompose --ingest-source=UeBridgeExport --ingest-root=<export-
 
 | 插件 | 声明 | 职责 |
 |---|---|---|
-| [`plugins/ue_bridge/`](plugins/ue_bridge/README.md)（`ue-bridge`） | claim `UeBridgeExport` | 纯 Node 读取**已导出**的引擎目录，**不启动也不链接任何引擎编辑器** |
-| [`plugins/asset_library/`](plugins/asset_library/README.md)（`asset-library`） | claim `AssetLibraryCatalog` | 读资产库目录（轻索引 + 每件护照 + 已发布网格），**无渲染器、无缩略图、无引擎** |
+| [`plugins/ue_bridge/`](plugins/ue_bridge/README.md)（`ue-bridge`） | ingest `UeBridgeExport` | 纯 Node 读取**已导出**的引擎目录，**不启动也不链接任何引擎编辑器** |
+| [`plugins/asset_library/`](plugins/asset_library/README.md)（`asset-library`） | ingest + publish `AssetLibraryCatalog` | 读资产库目录，也**发布**进资产库目录；**无渲染器、无缩略图、无引擎** |
 
 两者的几何事实（面数、顶点流）都**从 GLB 容器实测**，无法实测的网格**带结构化诊断丢弃**，v1
 schema 承载不了的 per-slot 参数**显式上报为不可表示**而不是塞进私有字段。
@@ -221,6 +221,10 @@ schema 承载不了的 per-slot 参数**显式上报为不可表示**而不是�
 在的接缝上：**条目是什么**归插件，**要花多少三角面**从字节实测，**长什么样**归浏览器按需渲染。
 因此 `previewSourceType` 只有两个诚实取值：`BrowserRendered` / `Missing`，都不声称存在一张存图。
 旧文档仍可读：`normalizePassport()` 接受旧形状并逐字段记录改名与丢弃。
+
+它同时提供**写**的一半（`publishAssets`）：几何事实、包围盒与 `bottomCenterOffset` 全部从刚写入
+的字节实测，贴图按内容寻址去重，索引从磁盘上的护照**重建**而非打补丁，最后用**自己的 reader**
+把库读回来逐条验签 —— 写不出能被自己读回的库，就等于没发布。
 
 **新增一个 ingest 源 = 新增一个 `plugins/` 子目录**（一份 manifest + 一个钩子 + 自己的测试），
 核心、算子与各阶段零改动。
@@ -250,6 +254,9 @@ validate  --schema=<name> --file=<path>     校验单份 IR
 decompose [--file=<path>|--sample] [--json] 拆解资产包为 AssetIR
 decompose --ingest-source=<Type> --ingest-root=<dir> [--json]
                                             先经插件解析外部导出，再拆解
+publish   --target=<Type> --library=<dir> --input=<json> [--overwrite=Reject|Replace] [--dry-run] [--json]
+publish   --target=<Type> --library=<dir> --ingest-source=<Type> --ingest-root=<dir> [同左]
+                                            直接吃 ingest 产物入库（入库接线，无需手工拼 items）
 run       [--backend=<id>] [--max-depth=1..3] [--out-dir=<相对路径>] [--json]
 ```
 
@@ -288,10 +295,11 @@ npm test
 D1 覆盖算子 IR、后端路由、顶点流、形状变形、QEM 减面、展 UV 与 GLB 往返；D2 覆盖程序化 PBR、
 1D/2D Ramp、平滑描边法线与物理审计；D3 覆盖能力分级、计划到算子的绑定完整性、真实执行与逐字节确定性。
 
-插件另有 2 套专项测试（`test/plugin_*.test.mjs`，39 例）：核心协议封闭性、manifest 拒收、源类型
-唯一性、冻结注册表、插件产出的 schema 验收，以及在一份**真实生成的导出目录**与一份**真实生成的库
-目录**（真 GLB + 真 PNG + 旧版护照）上跑通「插件 → asset_source_package → Op.0 → AssetIR」全链路、
-逐字节复现、以及「护照声明的面数被实测值纠正」这条诚实性规则。
+插件另有 3 套专项测试（`test/plugin_*.test.mjs`，54 例）：核心协议封闭性、manifest 拒收、源类型与
+发布目标的唯一性、冻结注册表、声明能力必须有对应钩子、插件产出的 schema 验收；在一份**真实生成的
+导出目录**与一份**真实生成的库目录**（真 GLB + 真 PNG + 旧版护照）上跑通「插件 → asset_source_package
+→ Op.0 → AssetIR」全链路与逐字节复现；以及发布器「写 → 读回 → 再拆解」的闭环、贴图内容去重、
+幂等重发、覆盖策略、dry run 与原子写不留临时文件。
 
 ## 扩展指南
 

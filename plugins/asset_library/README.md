@@ -97,6 +97,82 @@ const { assetSourcePackage, diagnostics } = await registry.resolveIngestSource({
   `sourceType` is the caller-supplied default (`ExternalDccImported` unless overridden) and the
   diagnostics say so.
 
+## Publishing
+
+The plugin writes as well as reads, through a second hook (`publishAssets`) on the same claimed
+target type. Publishing a payload materialises exactly this:
+
+```
+Library/<Category>/<assetId>/mesh.glb
+Library/<Category>/<assetId>/asset.mspec.json
+Library/Shared/Textures/<sha12>_<name>.png      content addressed, deduplicated
+Catalog/catalog_index.json                      rebuilt from the passports on disk
+```
+
+```powershell
+node src/cli.mjs publish --target=AssetLibraryCatalog --library=<dir> --input=<items.json> `
+  [--overwrite=Reject|Replace] [--dry-run] [--json]
+```
+
+```js
+await registry.publishAssets({
+  publishTargetType: 'AssetLibraryCatalog',
+  rootDirectory: '<library-dir>',
+  items: [{
+    assetName: 'SM_Crate01',
+    mesh: { glbPath: '<crate.glb>' },                 // or { glbBytes }
+    slots: [{
+      slotName: 'MI_Crate_Wood',
+      textures: { albedo: { pngPath: '<a.png>' } },    // or pngBytes, or raw RGBA + width/height
+    }],
+    license: { licensePoolType: 'CommercialSafe' },
+  }],
+});
+```
+
+### Publishing straight from an ingested package
+
+The publisher accepts either hand-built items **or** a frozen sset_source_package plus the
+directory its paths resolve against. That is what makes the two plugins composable with no glue code:
+
+```powershell
+node src/cli.mjs publish --target=AssetLibraryCatalog --library=<dir> ` 
+  --ingest-source=UeBridgeExport --ingest-root=<export-dir>
+```
+
+The ingest plugin resolves the export; the publisher maps each entry's meshPath and per-slot
+texture paths into publish items, measures the real bytes, and writes the library. Caller-supplied
+paths are resolved against payloadRootDirectory and refused if they resolve outside it - on top of
+the frozen schema, which already rejects .. segments.
+
+### The five rules the publisher holds itself to
+
+1. **Geometry facts come from the bytes.** Bounds, size, triangle and vertex count, and the
+   bottom-center offset are measured from the GLB that was just written, never taken from the
+   caller. A caller that mis-measures its own asset cannot poison the library.
+2. **The pivot offset is derived, not asserted.** It satisfies
+   `spawnPosition + bottomCenterOffset == bottom centre on the floor`, which is then tested as an
+   identity rather than trusted.
+3. **The index is rebuilt, not patched.** A patched index drifts the moment one write half-fails;
+   rebuilding it from the passports makes it a pure projection of what is on disk, so a partially
+   applied publish leaves the library consistent instead of internally contradictory.
+4. **The publisher re-reads its own output.** The acceptance gate runs the real reader over the real
+   directory and demands every published asset back with the same measured triangle count. A
+   publisher that cannot survive its own reader has not published anything.
+5. **An explicit declaration is honoured or refused, never replaced.** Asking for
+   `categoryType: 'Materials'` is an error, not a request to be silently filed under `Props`.
+
+### Idempotency and overwriting
+
+Republishing identical content reports `Unchanged` and rewrites nothing. Publishing different
+content over an existing id is refused by default (`ASSET_EXISTS_WITH_DIFFERENT_CONTENT`), because a
+library other tools depend on must not be clobbered by a routine re-run; `--overwrite=Replace` opts
+in deliberately. A batch where every item is rejected returns a report with the rejections instead of
+an error, and writes no index.
+
+Writes go through a sibling temporary file and a rename, so an interrupted publish cannot leave a
+torn asset; `dryRun` measures everything and writes nothing at all.
+
 ## Semantic cards
 
 `buildBaselineSemanticCard(passport)` produces a `Heuristic` card: everything measurable comes from

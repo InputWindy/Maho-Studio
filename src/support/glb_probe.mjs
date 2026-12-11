@@ -36,16 +36,29 @@ const ATTRIBUTE_TO_STREAM_TYPE = Object.freeze({
   TEXCOORD_1: 'TexCoord1',
 });
 
+/** Six decimals is the resolution every passport field is stored at. */
+function round6(value) {
+  const factor = 1e6;
+  return Math.round(Number(value) * factor) / factor;
+}
+
 /**
  * Read the geometry facts a downstream stage depends on.
+ *
+ * `boundsMin` / `boundsMax` are the union of every POSITION accessor extent, so a caller can derive
+ * a size and a bottom-center pivot without opening the mesh a second time. They are `null` when no
+ * extent could be read, which is a fact the caller must handle rather than a box of zeros.
  *
  * @param {string} glbPath
  * @param {{ treatColor0AsSemanticMasks?: boolean }} [options]
  * @returns {{
  *   triangleCount: number,
+ *   vertexCount: number,
  *   presentStreamTypes: string[],
  *   primitiveCount: number,
  *   hasColor0: boolean,
+ *   boundsMin: number[] | null,
+ *   boundsMax: number[] | null,
  *   diagnostics: object[],
  * }}
  */
@@ -57,9 +70,12 @@ export function probeGlbGeometry(glbPath, options = {}) {
   } catch (error) {
     return {
       triangleCount: 0,
+      vertexCount: 0,
       presentStreamTypes: [],
       primitiveCount: 0,
       hasColor0: false,
+      boundsMin: null,
+      boundsMax: null,
       diagnostics: [
         {
           diagnosticType: 'GlbUnreadable',
@@ -69,19 +85,66 @@ export function probeGlbGeometry(glbPath, options = {}) {
     };
   }
 
-  const { json } = container;
+  const { json, binary } = container;
   const accessors = Array.isArray(json.accessors) ? json.accessors : [];
+  const bufferViews = Array.isArray(json.bufferViews) ? json.bufferViews : [];
   const meshes = Array.isArray(json.meshes) ? json.meshes : [];
   const streamTypes = new Set();
   let triangleCount = 0;
   let primitiveCount = 0;
   let hasColor0 = false;
+  const boundsMin = [Infinity, Infinity, Infinity];
+  const boundsMax = [-Infinity, -Infinity, -Infinity];
+  let boundsReadable = false;
+  let vertexCount = 0;
+
+  /** Read one POSITION accessor's extent, preferring the declared min/max and decoding as a fallback. */
+  const accumulatePositionBounds = (accessor) => {
+    if (accessor === undefined) {
+      return;
+    }
+    if (Array.isArray(accessor.min) && Array.isArray(accessor.max) && accessor.min.length >= 3 && accessor.max.length >= 3) {
+      for (let axis = 0; axis < 3; axis += 1) {
+        boundsMin[axis] = Math.min(boundsMin[axis], Number(accessor.min[axis]));
+        boundsMax[axis] = Math.max(boundsMax[axis], Number(accessor.max[axis]));
+      }
+      boundsReadable = true;
+      return;
+    }
+    // glTF only *recommends* min/max on POSITION, so a producer may omit it. Decoding the buffer
+    // view is the only honest alternative to inventing a box.
+    const view = bufferViews[accessor.bufferView];
+    if (view === undefined || accessor.type !== 'VEC3' || accessor.componentType !== 5126) {
+      return;
+    }
+    const base = (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
+    const stride = view.byteStride ?? 12;
+    for (let element = 0; element < Number(accessor.count ?? 0); element += 1) {
+      const offset = base + element * stride;
+      if (offset + 12 > binary.length) {
+        return;
+      }
+      for (let axis = 0; axis < 3; axis += 1) {
+        const value = binary.readFloatLE(offset + axis * 4);
+        boundsMin[axis] = Math.min(boundsMin[axis], value);
+        boundsMax[axis] = Math.max(boundsMax[axis], value);
+      }
+    }
+    boundsReadable = true;
+  };
 
   for (const mesh of meshes) {
     const primitives = Array.isArray(mesh?.primitives) ? mesh.primitives : [];
     for (const primitive of primitives) {
       primitiveCount += 1;
       const attributes = primitive?.attributes ?? {};
+      if (attributes.POSITION !== undefined) {
+        accumulatePositionBounds(accessors[attributes.POSITION]);
+        const positionCount = Number(accessors[attributes.POSITION]?.count);
+        if (Number.isInteger(positionCount) && positionCount > 0) {
+          vertexCount += positionCount;
+        }
+      }
       for (const [attributeName, streamType] of Object.entries(ATTRIBUTE_TO_STREAM_TYPE)) {
         if (attributes[attributeName] !== undefined) {
           streamTypes.add(streamType);
@@ -144,11 +207,21 @@ export function probeGlbGeometry(glbPath, options = {}) {
     });
   }
 
+  if (!boundsReadable) {
+    diagnostics.push({
+      diagnosticType: 'BoundsUnreadable',
+      message: 'the mesh carries no readable POSITION extent, so no size or pivot offset can be derived',
+    });
+  }
+
   return {
     triangleCount,
+    vertexCount,
     presentStreamTypes: [...streamTypes].sort(),
     primitiveCount,
     hasColor0,
+    boundsMin: boundsReadable ? boundsMin.map((value) => round6(value)) : null,
+    boundsMax: boundsReadable ? boundsMax.map((value) => round6(value)) : null,
     diagnostics,
   };
 }

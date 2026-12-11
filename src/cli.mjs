@@ -79,6 +79,10 @@ Commands:
   decompose [--file=<path>|--sample] [--json] Decompose a source package into AssetIR
   decompose --ingest-source=<Type> --ingest-root=<dir> [--json]
                                               Resolve an external export through a plugin, then decompose
+  publish   --target=<Type> --library=<dir> --input=<json> [--overwrite=Reject|Replace] [--dry-run] [--json]
+  publish   --target=<Type> --library=<dir> --ingest-source=<Type> --ingest-root=<dir> [同左]
+                                              Publish assets into a library through a plugin; the second
+                                              form publishes an ingested package with no hand-made items
   run       [--backend=<id>] [--max-depth=1..3] [--out-dir=<dir>] [--json]
                                               Run the complete PGP
 
@@ -408,6 +412,107 @@ async function commandDecompose(flags) {
   return 0;
 }
 
+async function commandPublish(flags) {
+  const target = flagValue(flags, 'target', null);
+  const library = flagValue(flags, 'library', null);
+  const inputPath = flagValue(flags, 'input', null);
+  const ingestSourceType = flagValue(flags, 'ingest-source', null);
+  const ingestRoot = flagValue(flags, 'ingest-root', null);
+  if (typeof target !== 'string' || target.length === 0) {
+    throw new CliUsageError('publish requires --target=<publishTargetType>');
+  }
+  if (typeof library !== 'string' || library.length === 0) {
+    throw new CliUsageError('publish requires --library=<dir>');
+  }
+  const viaIngest = typeof ingestSourceType === 'string';
+  if (viaIngest && typeof inputPath === 'string') {
+    throw new CliUsageError('pass either --ingest-source or --input, not both');
+  }
+  if (!viaIngest && (typeof inputPath !== 'string' || inputPath.length === 0)) {
+    throw new CliUsageError('publish requires --input=<json> or --ingest-source=<Type> --ingest-root=<dir>');
+  }
+  if (viaIngest && (typeof ingestRoot !== 'string' || ingestRoot.length === 0)) {
+    throw new CliUsageError('--ingest-source requires --ingest-root=<dir>');
+  }
+  const overwrite = flagValue(flags, 'overwrite', 'Reject');
+  if (overwrite !== 'Reject' && overwrite !== 'Replace') {
+    throw new CliUsageError('--overwrite must be Reject or Replace');
+  }
+
+  const registry = await loadStudioPlugins();
+  const resolvedPayloadRoot = viaIngest ? path.resolve(process.cwd(), ingestRoot) : null;
+  let items = null;
+  let assetSourcePackage = null;
+  let ingestPackageHash = null;
+  if (viaIngest) {
+    // The ingest seam runs first: a package that its own plugin will not produce, or that the frozen
+    // schema rejects, must fail before a single byte reaches the destination library.
+    const resolved = await registry.resolveIngestSource({
+      ingestSourceType,
+      rootDirectory: resolvedPayloadRoot,
+      manifestPath: flagValue(flags, 'ingest-manifest', null),
+    });
+    assetSourcePackage = resolved.assetSourcePackage;
+    ingestPackageHash = resolved.packageHash;
+  } else {
+    const document = await readJsonFile(path.resolve(process.cwd(), inputPath), 'publish request');
+    items = Array.isArray(document) ? document : document?.items;
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new CliUsageError('the publish request must carry a non-empty `items` array');
+    }
+  }
+
+  const result = await registry.publishAssets({
+    publishTargetType: target,
+    rootDirectory: path.resolve(process.cwd(), library),
+    items: items ?? undefined,
+    assetSourcePackage: assetSourcePackage ?? undefined,
+    payloadRootDirectory: resolvedPayloadRoot ?? undefined,
+    overwritePolicyType: overwrite,
+    dryRun: flags.has('dry-run'),
+    kitId: flagValue(flags, 'kit-id', null),
+    kitName: flagValue(flags, 'kit-name', null),
+  });
+
+  const payload = {
+    schemaType: 'maho.pgp.cli_publish_output/v1',
+    schemaVersion: 1,
+    publishTargetType: target,
+    pluginId: result.pluginId,
+    ingest: viaIngest
+      ? { ingestSourceType, packageHash: ingestPackageHash, payloadRootDirectory: ingestRoot }
+      : null,
+    report: result.report,
+  };
+  if (flags.has('json')) {
+    printJson(payload);
+    return result.report.rejectedCount === 0 ? 0 : 1;
+  }
+  process.stdout.write(
+    `publish -> ${target} (${result.pluginId})${result.report.dryRun ? ' [dry run]' : ''}\n`,
+  );
+  if (viaIngest) {
+    process.stdout.write(`  from ${ingestSourceType} at ${ingestRoot}\n`);
+  }
+  process.stdout.write(
+    `  published=${result.report.publishedCount} unchanged=${result.report.unchangedCount} rejected=${result.report.rejectedCount}\n`,
+  );
+  for (const item of result.report.items) {
+    if (item.status !== 'Rejected') {
+      process.stdout.write(`  ${item.status} ${item.assetId}  ${item.categoryType}  ${item.triangleCount} tris\n`);
+    }
+  }
+  for (const rejection of result.report.rejections) {
+    process.stdout.write(`  REJECTED ${rejection.assetId ?? '<no id>'}: ${rejection.diagnosticType} ${rejection.message ?? ''}\n`);
+  }
+  if (result.report.roundTrip) {
+    process.stdout.write(
+      `  round trip: ${result.report.roundTrip.verifiedAssetCount} verified, library holds ${result.report.roundTrip.libraryAssetCount}\n`,
+    );
+  }
+  return result.report.rejectedCount === 0 ? 0 : 1;
+}
+
 async function commandRun(flags) {
   const studio = runtime();
   const backendId = flagValue(flags, 'backend', 'dryrun-reference');
@@ -489,6 +594,8 @@ async function main(argv) {
       return commandValidate(flags);
     case 'decompose':
       return commandDecompose(flags);
+    case 'publish':
+      return commandPublish(flags);
     case 'run':
       return commandRun(flags);
     default:
