@@ -9,6 +9,7 @@
   "capabilities": {
     "ingestSourceTypes": ["UeBridgeExport"],
     "publishTargetTypes": [],
+    "viewTargetTypes": [],
     "emittedSchemaTypes": ["maho.pgp.asset_source_package/v1"],
     "requiresHostApplication": false,
     "hostApplicationNote": "Consumes an already-written export directory with pure Node. The engine editor is needed only by the upstream export step, which runs once, outside this pipeline; this plugin never launches or links the editor.",

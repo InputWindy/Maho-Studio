@@ -13,6 +13,7 @@
  * Exit codes: 0 = success, 1 = validation/runtime failure, 2 = usage error.
  */
 
+import { existsSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -83,6 +84,8 @@ Commands:
   publish   --target=<Type> --library=<dir> --ingest-source=<Type> --ingest-root=<dir> [同左]
                                               Publish assets into a library through a plugin; the second
                                               form publishes an ingested package with no hand-made items
+  view      --library=<dir> [--port=19860] [--host=127.0.0.1] [--json]
+                                              Serve a library to the browser; the viewer is a plugin
   run       [--backend=<id>] [--max-depth=1..3] [--out-dir=<dir>] [--json]
                                               Run the complete PGP
 
@@ -519,6 +522,57 @@ async function commandPublish(flags) {
   return result.report.rejectedCount === 0 ? 0 : 1;
 }
 
+/**
+ * Serve a library to the browser.
+ *
+ * The viewer is resolved through the plugin registry rather than imported here, so a different look at
+ * the same library is a plugin swap and not a CLI change. The command stays in the foreground: it owns
+ * the process, prints the URL once the socket is bound, and stops on Ctrl+C.
+ */
+async function commandView(flags) {
+  const library = flagValue(flags, 'library', null);
+  if (library === null) {
+    throw new CliUsageError('view requires --library=<dir>');
+  }
+  const rootDirectory = path.resolve(process.cwd(), library);
+  if (existsSync(rootDirectory) === false || statSync(rootDirectory).isDirectory() === false) {
+    throw new CliUsageError(`no library directory at "${library}"`);
+  }
+  const registry = await loadStudioPlugins();
+  const viewTargetTypes = registry.listViewTargetTypes();
+  if (viewTargetTypes.length === 0) {
+    process.stderr.write('no plugin claims a view target type; install a LibraryViewer plugin\n');
+    return 1;
+  }
+  const viewTargetType = flagValue(flags, 'target', viewTargetTypes[0]);
+
+  const viewer = await registry.serveLibraryView({
+    viewTargetType,
+    rootDirectory,
+    port: Number.parseInt(flagValue(flags, 'port', '19860'), 10),
+    host: flagValue(flags, 'host', '127.0.0.1'),
+  });
+
+  if (flags.has('json')) {
+    printJson({ ok: true, url: viewer.url, host: viewer.host, port: viewer.port, library });
+  } else {
+    process.stdout.write(`serving ${viewer.url}\n  library ${library}\n  target  ${viewTargetType}\n`);
+    process.stdout.write('press Ctrl+C to stop\n');
+  }
+
+  await new Promise((resolve) => {
+    const stop = async () => {
+      process.removeListener('SIGINT', stop);
+      process.removeListener('SIGTERM', stop);
+      await viewer.close();
+      resolve();
+    };
+    process.on('SIGINT', stop);
+    process.on('SIGTERM', stop);
+  });
+  return 0;
+}
+
 async function commandRun(flags) {
   const studio = runtime();
   const backendId = flagValue(flags, 'backend', 'dryrun-reference');
@@ -602,6 +656,8 @@ async function main(argv) {
       return commandDecompose(flags);
     case 'publish':
       return commandPublish(flags);
+    case 'view':
+      return commandView(flags);
     case 'run':
       return commandRun(flags);
     default:

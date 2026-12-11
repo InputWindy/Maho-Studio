@@ -40,6 +40,7 @@ import { PgpError, contentHash } from '../../../src/core/canonical.mjs';
 import { validateAssetSourcePackage } from '../../../src/core/ir_schemas.mjs';
 import { probeGlbGeometry } from '../../../src/support/glb_probe.mjs';
 import { encodePNG } from '../../../src/executors/deterministic/support/png_codec.mjs';
+import { buildSemanticCatalogView } from './catalog_view.mjs';
 import {
   ASSET_CATEGORY_TYPES,
   ASSET_FORM_TYPES,
@@ -64,6 +65,14 @@ import {
   validatePassport,
 } from './passport.mjs';
 import { buildCatalogIndex } from './catalog.mjs';
+import {
+  buildSemanticCardsIndex,
+  writeSemanticCardsIndex,
+} from '../vendor/legacy_semantic/semantic_card.mjs';
+import {
+  extractSceneCoOccurrence,
+  writeSceneCoOccurrence,
+} from '../vendor/legacy_semantic/scene_cooccurrence.mjs';
 import { listPassportFiles, readAssetLibrary } from './reader.mjs';
 
 /** File name of a published mesh inside its asset directory. */
@@ -300,7 +309,12 @@ export function publishAssetsToLibrary(input) {
     // opaque error from the index builder.
     const hasPassportOnDisk = !dryRun && listPassportFiles(rootDirectory).length > 0;
     const rebuild = hasPassportOnDisk
-      ? rebuildCatalog({ rootDirectory, kitId: input.kitId, kitName: input.kitName })
+      ? rebuildCatalogIndex({
+          rootDirectory,
+          kitId: input.kitId,
+          kitName: input.kitName,
+          sourceProjectDirectory: input.payloadRootDirectory ?? null,
+        })
       : null;
     const roundTrip = hasPassportOnDisk ? verifyRoundTrip({ rootDirectory, itemReports }) : null;
 
@@ -312,6 +326,9 @@ export function publishAssetsToLibrary(input) {
         textureFileCount: textureWrites.size,
         deduplicatedTextureCount,
         catalogAssetCount: rebuild?.assetCount ?? null,
+        semanticCardCount: rebuild?.semanticCardCount ?? null,
+        coOccurrenceAssetCount: rebuild?.coOccurrenceAssetCount ?? null,
+        coOccurrenceSkipReasonType: rebuild?.coOccurrenceSkipReasonType ?? null,
         catalogIndexPath: rebuild?.relativePath ?? CATALOG_INDEX_PUBLISH_PATH,
         dryRun,
         items: itemReports,
@@ -662,8 +679,8 @@ function resolveAssetId({ item, assetName, categoryType, rootDirectory, usedAsse
   return assetId;
 }
 
-/** Rebuild the catalog index from every passport on disk. */
-function rebuildCatalog({ rootDirectory, kitId, kitName }) {
+/** Rebuild the catalog index from every passport on disk (no conversion, no asset work). */
+export function rebuildCatalogIndex({ rootDirectory, kitId, kitName, sourceProjectDirectory = null }) {
   const passports = [];
   for (const passportPath of listPassportFiles(rootDirectory)) {
     const document = JSON.parse(readFileSync(passportPath, 'utf8'));
@@ -676,7 +693,57 @@ function rebuildCatalog({ rootDirectory, kitId, kitName }) {
   const index = buildCatalogIndex(passports, { kitId: kitId ?? null, kitName: kitName ?? null });
   const indexAbsolutePath = path.join(rootDirectory, ...CATALOG_INDEX_PUBLISH_PATH.split('/'));
   writeAtomic(indexAbsolutePath, Buffer.from(`${JSON.stringify(index, null, 2)}\n`, 'utf8'));
-  return { assetCount: index.assetCount, relativePath: CATALOG_INDEX_PUBLISH_PATH, contentHash: index.contentHash };
+
+  // Co-occurrence is measured from the SOURCE scene, when the caller still has it: which assets stood
+  // next to which. It has to be distilled before the cards, because a card carries its neighbours.
+  let coOccurrenceAssetCount = 0;
+  let coOccurrenceSkipReasonType = null;
+  if (typeof sourceProjectDirectory === 'string' && sourceProjectDirectory.length > 0) {
+    try {
+      // The distiller resolves scene instances through the asset list, which only the projected
+      // view carries; handing it the canonical index alone would silently match nothing. It
+      // returns the document itself, not a wrapper.
+      const coOccurrenceDocument = extractSceneCoOccurrence({
+        sourceDirectory: sourceProjectDirectory,
+        catalogIndex: buildSemanticCatalogView(index),
+      });
+      writeSceneCoOccurrence(rootDirectory, coOccurrenceDocument);
+      coOccurrenceAssetCount = Array.isArray(coOccurrenceDocument.assetCoOccurrence)
+        ? coOccurrenceDocument.assetCoOccurrence.length
+        : 0;
+    } catch (error) {
+      // Neighbours are a measurement of the SOURCE scene, not a property of the library. A payload
+      // directory that carries no world manifest cannot yield them, and refusing the whole publish
+      // over that would trade a complete catalog for an incomplete one. The reason is reported so the
+      // gap is visible rather than assumed.
+      coOccurrenceSkipReasonType = error?.code ?? 'SourceSceneUnavailable';
+    }
+  }
+
+  // The semantic layer is derived from the catalog that was just written, by the mature builder the
+  // library already had - so a published entry is never "catalogued but indescribable". Cards are
+  // heuristic for now (`annotationSourceType: 'Heuristic'`); a multimodal pass may refine them later
+  // without this code changing.
+  let semanticCardCount = 0;
+  try {
+    const cardsDocument = buildSemanticCardsIndex({ stagingOrCacheDir: rootDirectory });
+    writeSemanticCardsIndex(rootDirectory, cardsDocument);
+    semanticCardCount = cardsDocument.cards.length;
+  } catch (error) {
+    throw new AssetPublishError(
+      `the catalog was written but its semantic cards could not be: ${error?.message ?? String(error)}`,
+      { code: 'SEMANTIC_CARDS_FAILED', details: { cause: error?.code ?? null } },
+    );
+  }
+
+  return {
+    assetCount: index.assetCount,
+    relativePath: CATALOG_INDEX_PUBLISH_PATH,
+    contentHash: index.contentHash,
+    semanticCardCount,
+    coOccurrenceAssetCount,
+    coOccurrenceSkipReasonType,
+  };
 }
 
 /**

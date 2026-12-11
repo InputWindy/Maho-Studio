@@ -263,6 +263,7 @@ describe('core plugin protocol', () => {
     capabilities: {
       ingestSourceTypes: ['FixtureExport'],
       publishTargetTypes: [],
+      viewTargetTypes: [],
       emittedSchemaTypes: [ASSET_SOURCE_PACKAGE_SCHEMA],
       requiresHostApplication: false,
       hostApplicationNote: 'none',
@@ -275,10 +276,15 @@ describe('core plugin protocol', () => {
     assert.deepEqual([...PLUGIN_FAMILY_TYPES], [
       'IngestSourceAdapter',
       'LibraryPublisher',
+      'LibraryViewer',
       'OperatorBackend',
       'EngineBackend',
     ]);
-    assert.deepEqual([...PLUGIN_HOOK_NAMES], ['resolveIngestSource', 'publishAssets']);
+    assert.deepEqual([...PLUGIN_HOOK_NAMES], [
+      'resolveIngestSource',
+      'publishAssets',
+      'serveLibraryView',
+    ]);
     assert.equal(PGP_PLUGIN_CONTRACT_VERSION, 1);
     assert.equal(INGEST_SOURCE_TYPE_PATTERN.test('UeBridgeExport'), true);
     assert.equal(INGEST_SOURCE_TYPE_PATTERN.test('ue_bridge'), false);

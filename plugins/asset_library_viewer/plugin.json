@@ -1,0 +1,18 @@
+{
+  "schemaType": "maho.pgp.plugin_manifest/v1",
+  "schemaVersion": 1,
+  "pluginContractVersion": 1,
+  "pluginId": "asset-library-viewer",
+  "displayName": "Asset library browser",
+  "pluginFamilyType": "LibraryViewer",
+  "entryModule": "plugin.mjs",
+  "capabilities": {
+    "ingestSourceTypes": [],
+    "publishTargetTypes": [],
+    "viewTargetTypes": ["AssetLibraryCatalog"],
+    "emittedSchemaTypes": [],
+    "requiresHostApplication": false,
+    "hostApplicationNote": "Serves a library over HTTP with no build step, no transpiler and no third-party package: the browser receives the same ES modules that live in this repository.",
+    "isolationNote": "Reads one library directory and serves it read-only. It may not write into the library, and every file request is resolved inside that directory or refused."
+  }
+}

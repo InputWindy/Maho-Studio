@@ -103,6 +103,17 @@ export const UV_LAYOUT_TYPES = Object.freeze(['Tileable', 'UniqueBaked', 'TrimSh
  * `InsideBake` - the channel is consumed while composing another one (a height field feeding the
  * normal map, a curvature or AO mask arriving as vertex data), so there is no file to name.
  */
+/**
+ * Ceiling on any collection whose length follows a level's contents (assets in a package, entities and
+ * declarations in a region).
+ *
+ * This used to be 512. A real conversion project carries 522 meshes, so the first honest import
+ * tripped a ceiling that was never a design constraint - it was a number picked when the schema was
+ * written against a four-asset sample. The bound still exists so a runaway producer cannot emit an
+ * unbounded document, but it is sized for a level rather than for a demo.
+ */
+export const MAX_LEVEL_COLLECTION_ENTRIES = 8192;
+
 export const ARTIFACT_OUTPUT_TYPES = Object.freeze(['File', 'InsideBake']);
 
 /** Which published file role each texture input type produces. */
@@ -1158,7 +1169,7 @@ export function validateAssetSourcePackage(value) {
   check.schemaVersion('$.schemaVersion', value.schemaVersion);
   check.identifier('$.packageId', value.packageId);
   check.enumValue('$.sourceType', value.sourceType, ASSET_SOURCE_TYPES, 'asset source type');
-  if (check.arrayValue('$.assetEntries', value.assetEntries, { minLength: 1, maxLength: 512 })) {
+  if (check.arrayValue('$.assetEntries', value.assetEntries, { minLength: 1, maxLength: MAX_LEVEL_COLLECTION_ENTRIES })) {
     const seen = new Set();
     for (let index = 0; index < value.assetEntries.length; index += 1) {
       const entry = value.assetEntries[index];
@@ -1181,7 +1192,7 @@ export function validateAssetLibrary(value) {
   }
   check.expectSchemaType('$.schemaType', value.schemaType, ASSET_LIBRARY_SCHEMA);
   check.schemaVersion('$.schemaVersion', value.schemaVersion);
-  if (check.arrayValue('$.assets', value.assets, { minLength: 1, maxLength: 512 })) {
+  if (check.arrayValue('$.assets', value.assets, { minLength: 1, maxLength: MAX_LEVEL_COLLECTION_ENTRIES })) {
     const seen = new Set();
     for (let index = 0; index < value.assets.length; index += 1) {
       const asset = value.assets[index];
@@ -1811,7 +1822,7 @@ function validateRegionNode(check, path, region) {
     refs: [],
   };
 
-  if (check.arrayValue(`${path}.geometryEntities`, region.geometryEntities, { minLength: 0, maxLength: 512 })) {
+  if (check.arrayValue(`${path}.geometryEntities`, region.geometryEntities, { minLength: 0, maxLength: MAX_LEVEL_COLLECTION_ENTRIES })) {
     for (let index = 0; index < region.geometryEntities.length; index += 1) {
       const entityPath = `${path}.geometryEntities[${index}]`;
       const entity = validateGeometryEntity(check, entityPath, region.geometryEntities[index]);
@@ -1837,7 +1848,7 @@ function validateRegionNode(check, path, region) {
     }
   }
 
-  if (check.arrayValue(`${path}.materialDeclarations`, region.materialDeclarations, { minLength: 0, maxLength: 512 })) {
+  if (check.arrayValue(`${path}.materialDeclarations`, region.materialDeclarations, { minLength: 0, maxLength: MAX_LEVEL_COLLECTION_ENTRIES })) {
     for (let index = 0; index < region.materialDeclarations.length; index += 1) {
       const declarationPath = `${path}.materialDeclarations[${index}]`;
       const declaration = validateMaterialDeclaration(check, declarationPath, region.materialDeclarations[index]);
@@ -1863,7 +1874,7 @@ function validateRegionNode(check, path, region) {
     }
   }
 
-  if (check.arrayValue(`${path}.compiledLookDevRefs`, region.compiledLookDevRefs, { minLength: 0, maxLength: 512 })) {
+  if (check.arrayValue(`${path}.compiledLookDevRefs`, region.compiledLookDevRefs, { minLength: 0, maxLength: MAX_LEVEL_COLLECTION_ENTRIES })) {
     for (let index = 0; index < region.compiledLookDevRefs.length; index += 1) {
       const ref = validateCompiledLookDevRef(check, `${path}.compiledLookDevRefs[${index}]`, region.compiledLookDevRefs[index]);
       if (!ref) {
@@ -1919,7 +1930,7 @@ function validateRegionNode(check, path, region) {
     }
   }
 
-  if (check.arrayValue(`${path}.seamFusions`, region.seamFusions, { minLength: 0, maxLength: 512 })) {
+  if (check.arrayValue(`${path}.seamFusions`, region.seamFusions, { minLength: 0, maxLength: MAX_LEVEL_COLLECTION_ENTRIES })) {
     const seenSeamIds = new Set();
     for (let index = 0; index < region.seamFusions.length; index += 1) {
       const fusionPath = `${path}.seamFusions[${index}]`;

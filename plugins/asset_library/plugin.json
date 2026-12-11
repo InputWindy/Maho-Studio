@@ -9,6 +9,7 @@
   "capabilities": {
     "ingestSourceTypes": ["AssetLibraryCatalog"],
     "publishTargetTypes": ["AssetLibraryCatalog"],
+    "viewTargetTypes": [],
     "emittedSchemaTypes": ["maho.pgp.asset_source_package/v1"],
     "requiresHostApplication": false,
     "hostApplicationNote": "Reads a library directory with pure Node: a catalog index, one passport per entry, and the shipped meshes. It needs no renderer, no game engine and no viewer; previews are a browser concern, not a library one.",

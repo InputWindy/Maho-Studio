@@ -57,17 +57,19 @@ export const PLUGIN_MANIFEST_SCHEMA_VERSION = 1;
 export const PLUGIN_FAMILY_TYPES = Object.freeze([
   'IngestSourceAdapter',
   'LibraryPublisher',
+  'LibraryViewer',
   'OperatorBackend',
   'EngineBackend',
 ]);
 
 /** The closed set of hooks a plugin may implement. */
-export const PLUGIN_HOOK_NAMES = Object.freeze(['resolveIngestSource', 'publishAssets']);
+export const PLUGIN_HOOK_NAMES = Object.freeze(['resolveIngestSource', 'publishAssets', 'serveLibraryView']);
 
 /** The hooks a family must implement. A plugin may implement more known hooks than required. */
 export const REQUIRED_HOOKS_BY_FAMILY_TYPE = Object.freeze({
   IngestSourceAdapter: Object.freeze(['resolveIngestSource']),
   LibraryPublisher: Object.freeze(['publishAssets']),
+  LibraryViewer: Object.freeze(['serveLibraryView']),
   OperatorBackend: Object.freeze([]),
   EngineBackend: Object.freeze([]),
 });
@@ -132,6 +134,7 @@ const MANIFEST_KEYS = Object.freeze([
 const CAPABILITY_KEYS = Object.freeze([
   'ingestSourceTypes',
   'publishTargetTypes',
+  'viewTargetTypes',
   'emittedSchemaTypes',
   'requiresHostApplication',
   'hostApplicationNote',
@@ -266,6 +269,24 @@ export function validatePluginManifest(manifest) {
       }
     }
   }
+  // A viewer claims the library formats it can present. The claim is exclusive for the same reason a
+  // publisher's is: two servers answering the same target would be one of them answering wrongly.
+  const views = capabilities.viewTargetTypes;
+  if (!Array.isArray(views)) {
+    violations.push({ path: 'capabilities.viewTargetTypes', message: 'must be an array of target types' });
+  } else {
+    if (new Set(views).size !== views.length) {
+      violations.push({ path: 'capabilities.viewTargetTypes', message: 'must not repeat a target type' });
+    }
+    for (const targetType of views) {
+      if (typeof targetType !== 'string' || !INGEST_SOURCE_TYPE_PATTERN.test(targetType)) {
+        violations.push({
+          path: 'capabilities.viewTargetTypes',
+          message: `"${String(targetType)}" must be PascalCase (e.g. "MyLibraryTarget")`,
+        });
+      }
+    }
+  }
   if (isIngestAdapter && emitted.length === 0) {
     violations.push({
       path: 'capabilities.emittedSchemaTypes',
@@ -350,6 +371,7 @@ export function definePgpPlugin(definition) {
   const claimedHookPairs = [
     ['ingestSourceTypes', 'resolveIngestSource'],
     ['publishTargetTypes', 'publishAssets'],
+    ['viewTargetTypes', 'serveLibraryView'],
   ];
   for (const [capabilityKey, hookName] of claimedHookPairs) {
     const claimed = manifest.capabilities?.[capabilityKey];
@@ -382,6 +404,8 @@ export class PluginRegistry {
     this.#sourceTypeToPluginId = new Map();
     /** @type {Map<string, string>} */
     this.#targetTypeToPluginId = new Map();
+    /** @type {Map<string, string>} */
+    this.#viewTargetTypeToPluginId = new Map();
     this.#frozen = false;
   }
 
@@ -390,6 +414,8 @@ export class PluginRegistry {
   #sourceTypeToPluginId;
 
   #targetTypeToPluginId;
+
+  #viewTargetTypeToPluginId;
 
   #frozen;
 
@@ -435,12 +461,24 @@ export class PluginRegistry {
         );
       }
     }
+    for (const targetType of plugin.manifest.capabilities.viewTargetTypes) {
+      const owner = this.#viewTargetTypeToPluginId.get(targetType);
+      if (owner !== undefined) {
+        throw new PgpPluginError(
+          `view target type "${targetType}" is already claimed by plugin "${owner}"`,
+          { code: 'DUPLICATE_VIEW_TARGET_TYPE', details: { targetType, owner, claimant: pluginId } },
+        );
+      }
+    }
     this.#plugins.set(pluginId, plugin);
     for (const sourceType of plugin.manifest.capabilities.ingestSourceTypes) {
       this.#sourceTypeToPluginId.set(sourceType, pluginId);
     }
     for (const targetType of plugin.manifest.capabilities.publishTargetTypes) {
       this.#targetTypeToPluginId.set(targetType, pluginId);
+    }
+    for (const targetType of plugin.manifest.capabilities.viewTargetTypes) {
+      this.#viewTargetTypeToPluginId.set(targetType, pluginId);
     }
     return this;
   }
@@ -488,6 +526,39 @@ export class PluginRegistry {
     return this.#targetTypeToPluginId.has(publishTargetType);
   }
 
+  /** @returns {string[]} */
+  listViewTargetTypes() {
+    return [...this.#viewTargetTypeToPluginId.keys()].sort();
+  }
+
+  /** @param {string} viewTargetType @returns {boolean} */
+  hasViewer(viewTargetType) {
+    return this.#viewTargetTypeToPluginId.has(viewTargetType);
+  }
+
+  /**
+   * Start the viewer that presents `viewTargetType`.
+   *
+   * A viewer is the one hook that does not transform data - it serves it - so the registry passes the
+   * request through and hands back whatever the plugin returned, including the handle a caller needs
+   * to stop it. The registry never starts a server on its own.
+   *
+   * @param {{ viewTargetType: string, rootDirectory: string, port?: number, host?: string }} request
+   * @returns {Promise<object>}
+   */
+  async serveLibraryView(request) {
+    const viewTargetType = request?.viewTargetType;
+    const owner = this.#viewTargetTypeToPluginId.get(viewTargetType);
+    if (owner === undefined) {
+      throw new PgpPluginError(
+        `no plugin claims view target type "${String(viewTargetType)}"; known: ${this.listViewTargetTypes().join(', ') || '<none>'}`,
+        { code: 'UNCLAIMED_VIEW_TARGET', details: { viewTargetType: viewTargetType ?? null } },
+      );
+    }
+    const plugin = this.#plugins.get(owner);
+    return plugin.hooks.serveLibraryView({ ...request, pluginId: owner });
+  }
+
   /**
    * Report what the loaded plugin set can do. Used by the CLI and by run reports; it never claims a
    * capability no plugin declared.
@@ -504,6 +575,7 @@ export class PluginRegistry {
         pluginFamilyType: plugin.manifest.pluginFamilyType,
         ingestSourceTypes: [...plugin.manifest.capabilities.ingestSourceTypes].sort(),
         publishTargetTypes: [...plugin.manifest.capabilities.publishTargetTypes].sort(),
+        viewTargetTypes: [...plugin.manifest.capabilities.viewTargetTypes].sort(),
         emittedSchemaTypes: [...plugin.manifest.capabilities.emittedSchemaTypes].sort(),
         requiresHostApplication: plugin.manifest.capabilities.requiresHostApplication,
         hostApplicationNote: plugin.manifest.capabilities.hostApplicationNote,
@@ -511,6 +583,7 @@ export class PluginRegistry {
       })),
       ingestSourceTypes: this.listIngestSourceTypes(),
       publishTargetTypes: this.listPublishTargetTypes(),
+      viewTargetTypes: this.listViewTargetTypes(),
     };
   }
 

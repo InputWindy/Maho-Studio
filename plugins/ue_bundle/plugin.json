@@ -9,6 +9,7 @@
   "capabilities": {
     "ingestSourceTypes": ["UeBundleExport"],
     "publishTargetTypes": [],
+    "viewTargetTypes": [],
     "emittedSchemaTypes": ["maho.pgp.asset_source_package/v1"],
     "requiresHostApplication": false,
     "hostApplicationNote": "Converts an already-written bundle with pure Node: no editor, no host process, no application on the machine. The bundle itself is produced upstream by an editor-side export that runs once, outside this pipeline.",

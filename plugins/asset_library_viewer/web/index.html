@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Maho Studio — 资产库</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Maho Studio 资产库</h1>
+      <div class="stats" id="stats"></div>
+      <div class="spacer"></div>
+      <label class="toggle" title="显示导入时自带的参考贴图（不是本资产的最终外观）">
+        <input type="checkbox" id="reference-textures" checked />
+        参考贴图
+      </label>
+      <div class="chips" id="category-chips"></div>
+      <input type="search" id="search" placeholder="按名称 / 关键词搜索" autocomplete="off" />
+    </header>
+    <main>
+      <div id="grid-panel">
+        <div id="grid"></div>
+        <button id="more" type="button">加载更多</button>
+        <div class="empty" id="grid-empty" hidden>没有匹配的资产</div>
+      </div>
+      <aside id="detail">
+        <div class="empty">选择一件资产查看细节</div>
+      </aside>
+    </main>
+    <script type="module" src="/app.mjs"></script>
+  </body>
+</html>
