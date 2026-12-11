@@ -8,6 +8,9 @@
  *   backends  [--json]                       list registered engine backends
  *   validate  --schema=<name> --file=<path>  validate one IR document
  *   decompose [--file=<path>|--sample] [--json]
+ *   export-world --ingest-source=<Type> --ingest-root=<dir> --out-dir=<dir>
+ *                [--style=Realistic|SemiStylized|Stylized|Painterly] [--max-depth=1..3]
+ *                [--bake-resolution=256|512] [--json]
  *   run       [--backend=<id>] [--max-depth=1..3] [--out-dir=<relative path>] [--json]
  *
  * Exit codes: 0 = success, 1 = validation/runtime failure, 2 = usage error.
@@ -29,11 +32,13 @@ import {
   PIPELINE_RUN_REPORT_SCHEMA,
   SCENE_HIERARCHY_IR_SCHEMA,
   SKILLS_INDEX_SCHEMA,
+  STYLE_TYPES,
   getSchemaValidator,
 } from './core/ir_schemas.mjs';
 import { PGP_CORE_OPERATOR_IDS } from './core/operator_kernel.mjs';
 import { loadPluginsFromDirectory } from './core/plugin_contract.mjs';
 import { formatRunSummary, runPgpPipeline } from './core/pipeline_runner.mjs';
+import { DEFAULT_BAKE_RESOLUTION } from './operators/op_stage4_compile_dcc.mjs';
 import {
   createSampleAssetSourcePackage,
   createSampleBlockoutGuideline,
@@ -86,6 +91,11 @@ Commands:
                                               form publishes an ingested package with no hand-made items
   view      --library=<dir> [--port=19860] [--host=127.0.0.1] [--json]
                                               Serve a library to the browser; the viewer is a plugin
+  export-world --ingest-source=<Type> --ingest-root=<dir> --out-dir=<dir>
+              [--style=Realistic|SemiStylized|Stylized|Painterly] [--max-depth=1..3]
+              [--bake-resolution=256|512] [--json]
+                                              Export a native Maho Engine world package: ingest ->
+                                              Op.0 -> Stage 1 -> Stage 2 -> Stage 3B -> project export
   run       [--backend=<id>] [--max-depth=1..3] [--out-dir=<dir>] [--json]
                                               Run the complete PGP
 
@@ -573,6 +583,116 @@ async function commandView(flags) {
   return 0;
 }
 
+/**
+ * Export a native Maho Engine world package.
+ *
+ * The stage chain is deliberately NOT `runPgpPipeline`: a world package needs the declared scene,
+ * not a run report, and it does not need Stage 3A (gameplay calibration) or Stage 4 (whose pure-data
+ * bookkeeping the exporter itself reconstructs from the same descriptor identity). So the command
+ * drives exactly the stages the artifacts depend on: ingest -> Op.0 -> Stage 1 -> Stage 2 ->
+ * Stage 3B -> `exportMahoWorldPackage`.
+ *
+ * The blockout guideline is the built-in reference design spine (the same one `run` uses): an
+ * external ingest source supplies assets, not a level design, and inventing one per command would
+ * make two exports of one library disagree.
+ */
+async function commandExportWorld(flags) {
+  const ingestSourceType = flagValue(flags, 'ingest-source', null);
+  if (typeof ingestSourceType !== 'string' || ingestSourceType.length === 0) {
+    throw new CliUsageError('export-world requires --ingest-source=<Type>');
+  }
+  const ingestRoot = flagValue(flags, 'ingest-root', null);
+  if (typeof ingestRoot !== 'string' || ingestRoot.length === 0) {
+    throw new CliUsageError('export-world requires --ingest-root=<dir>');
+  }
+  const outDir = flagValue(flags, 'out-dir', null);
+  if (typeof outDir !== 'string' || outDir.length === 0) {
+    throw new CliUsageError('export-world requires --out-dir=<dir>');
+  }
+  const styleType = flagValue(flags, 'style', null);
+  if (styleType !== null && (typeof styleType !== 'string' || !STYLE_TYPES.includes(styleType))) {
+    throw new CliUsageError(`--style must be one of ${STYLE_TYPES.join(' / ')}`);
+  }
+  const maxDepth = requireIntegerFlag(flags, 'max-depth', 3, 1, 3);
+  const bakeResolution = requireIntegerFlag(flags, 'bake-resolution', DEFAULT_BAKE_RESOLUTION, 256, 1024);
+  if (bakeResolution !== 256 && bakeResolution !== 512) {
+    throw new CliUsageError('--bake-resolution must be 256 or 512');
+  }
+
+  const studio = runtime();
+  const backend = studio.backendRegistry.get('maho-engine');
+  const registry = await loadStudioPlugins();
+  const absoluteIngestRoot = path.resolve(process.cwd(), ingestRoot);
+  const resolved = await registry.resolveIngestSource({
+    ingestSourceType,
+    rootDirectory: absoluteIngestRoot,
+    manifestPath: flagValue(flags, 'ingest-manifest', null),
+    sourceType: flagValue(flags, 'source-type', null),
+  });
+
+  const ingest = await studio.kernel.invoke(
+    PGP_CORE_OPERATOR_IDS.decomposeAsset,
+    resolved.assetSourcePackage,
+    { params: {} },
+  );
+  const guideline = {
+    ...createSampleBlockoutGuideline(),
+    ...(typeof styleType === 'string' ? { styleType } : {}),
+  };
+  const blockout = await studio.kernel.invoke(PGP_CORE_OPERATOR_IDS.stage1Blockout, guideline, {
+    parentLineageIds: [ingest.lineageRecord.lineId],
+    params: {},
+  });
+  const sculpt = await studio.kernel.invoke(PGP_CORE_OPERATOR_IDS.stage2Sculpt, blockout.outputIR, {
+    parentLineageIds: [blockout.lineageRecord.lineId],
+    params: { maxDepth, microAreaFanoutRange: guideline.microAreaFanoutRange },
+    context: { assets: ingest.outputIR.assets, backendId: backend.backendId },
+  });
+  const declared = await studio.kernel.invoke(
+    PGP_CORE_OPERATOR_IDS.stage3bDeclareMaterials,
+    sculpt.outputIR,
+    {
+      parentLineageIds: [sculpt.lineageRecord.lineId],
+      params: {},
+      context: { assets: ingest.outputIR.assets, backendId: backend.backendId },
+    },
+  );
+
+  const report = await backend.exportMahoWorldPackage({
+    declaredScene: declared.outputIR,
+    assets: ingest.outputIR.assets,
+    // An adapter that converts before ingesting reports the tree it wrote, not the input it read.
+    payloadRootDirectory: resolved.payloadRootDirectory ?? absoluteIngestRoot,
+    projectOutDir: path.resolve(process.cwd(), outDir),
+    bakeResolution,
+    styleType: declared.outputIR.styleType,
+  });
+
+  const payload = {
+    schemaType: 'maho.pgp.cli_export_world_output/v1',
+    schemaVersion: 1,
+    backendId: backend.backendId,
+    ingestSourceType,
+    ingestRoot,
+    outDir,
+    report,
+  };
+  if (flags.has('json')) {
+    printJson(payload);
+    return 0;
+  }
+  process.stdout.write(`export-world -> ${outDir}  (${ingestSourceType})\n`);
+  process.stdout.write(`  world:     ${report.worldName}\n`);
+  process.stdout.write(`  manifest:  ${report.manifestPath}\n`);
+  process.stdout.write(
+    `  content:   meshes=${report.meshCount} textures=${report.textureCount} materials=${report.materialCount} (${report.masterMaterialCount} masters / ${report.materialInstanceCount} instances) instances=${report.instanceCount}\n`,
+  );
+  process.stdout.write(
+    `  compile:   compiled=${report.compiledUnitCount} cached=${report.cachedUnitCount}\n`,
+  );
+  return 0;
+}
+
 async function commandRun(flags) {
   const studio = runtime();
   const backendId = flagValue(flags, 'backend', 'dryrun-reference');
@@ -658,6 +778,8 @@ async function main(argv) {
       return commandPublish(flags);
     case 'view':
       return commandView(flags);
+    case 'export-world':
+      return commandExportWorld(flags);
     case 'run':
       return commandRun(flags);
     default:

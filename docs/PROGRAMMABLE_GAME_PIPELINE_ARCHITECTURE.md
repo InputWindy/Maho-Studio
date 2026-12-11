@@ -237,7 +237,7 @@
 
 本仓同时提供两个一等参考后端实现：
 - `DryRunReferenceBackend`（零外部依赖的通用参考后端，用于端到端协议自检与离线测试）；
-- `MahoEngineBackend`（面向 Maho Engine 的适配翻译层：将中立 IR 投影为 Maho 的 `world_scene_manifest` / `FMaterialAsset` / `FMaterialInstanceAsset` / `MASP/1` 会话契约，且通过配置注入外部路径，**源码零硬编码本机路径、零强制耦合 Maho 源码树**）。
+- `MahoEngineBackend`（面向 Maho Engine 的适配翻译层：将中立 IR 投影为 Maho 的 `world_scene_manifest`（含由最终世界盒与最终出生点确定性推导的 `benchmarkCameras[]` 审图机位）/ `FMaterialDescriptor` / `FMaterialInstanceDescriptor` 描述记录 / `MASP/1` 会话契约，且通过配置注入外部路径，**源码零硬编码本机路径、零强制耦合 Maho 源码树**）。`FMaterialDescriptor` / `FMaterialInstanceDescriptor` 是**编译计划记录**（原型、语义面、缓存 key、计划路径、引用计数），不是资产：真正的 `.mmat` / `.mmatinst` JSON 文档只在 `exportMahoWorldPackage()` 导出项目时由 `maho_material_emitter.mjs` 写出。
 
 ### 3.3 插件扩展层（`src/core/plugin_contract.mjs` + `plugins/`）
 

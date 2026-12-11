@@ -188,8 +188,11 @@ test('the full pipeline produces a consistent report and a dry-run bundle', asyn
 });
 
 test('the Maho Engine backend projects the same neutral IR onto its own contracts', async () => {
-  const { result } = await runPipelineWith('maho-engine');
+  const { backend, result } = await runPipelineWith('maho-engine');
   const { report, engineBundle } = result;
+
+  assert.equal(typeof backend.exportMahoWorldPackage, 'function', 'the backend must own the project-side export');
+  assert.equal(backend.capabilities.supportsWorldExport, true);
 
   assert.equal(report.backendId, 'maho-engine');
   assert.equal(report.engineFamilyType, 'MahoEngine');
@@ -208,11 +211,13 @@ test('the Maho Engine backend projects the same neutral IR onto its own contract
 
   assert.ok(engineBundle.masterMaterials.length > 0);
   for (const master of engineBundle.masterMaterials) {
-    assert.equal(master.assetClassType, 'FMaterialAsset');
+    // A DESCRIPTOR describes the material the export WOULD write; the `.mmat.json` document itself
+    // is emitted by the material emitter during a project export, so the two never share a name.
+    assert.equal(master.assetClassType, 'FMaterialDescriptor');
     assert.match(master.materialPath, /^content\/materials\/masters\/[a-z0-9_]+\.mmat$/);
   }
   for (const instance of engineBundle.materialInstances) {
-    assert.equal(instance.assetClassType, 'FMaterialInstanceAsset');
+    assert.equal(instance.assetClassType, 'FMaterialInstanceDescriptor');
     assert.match(instance.materialPath, /^content\/materials\/instances\/[a-z0-9_]+\.minst$/);
   }
   assert.equal(
@@ -570,6 +575,7 @@ test('the exact delivery inventory exists', () => {
     'src/backends/backend_contract.mjs',
     'src/backends/dryrun_backend.mjs',
     'src/backends/maho_engine_backend.mjs',
+    'src/backends/maho_material_emitter.mjs',
     'src/executors/deterministic/index.mjs',
     'src/executors/deterministic/dcc/operator_ir.mjs',
     'src/executors/deterministic/dcc/vertex_stream.mjs',
@@ -641,6 +647,8 @@ test('the exact delivery inventory exists', () => {
     'test/plugin_ue_bundle.test.mjs',
     'test/fixtures/mock_ue_bundle.mjs',
     'test/lookdev_compile_contract.test.mjs',
+    'test/maho_material_emitter.test.mjs',
+    'test/maho_world_export.test.mjs',
     'test/plugin_asset_library_viewer.test.mjs',
   ];
   for (const relativePath of expected) {

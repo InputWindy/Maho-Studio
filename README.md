@@ -127,10 +127,17 @@ runVCycleHierarchy({
 | 后端 | `backendId` | `engineFamilyType` | 投影 |
 |---|---|---|---|
 | 通用参考后端 | `dryrun-reference` | `DryRunReference` | `maho.pgp.dryrun_bundle/v1` 中立交付清单 |
-| Maho Engine 适配器 | `maho-engine` | `MahoEngine` | `world_scene_manifest` + `FMaterialAsset[]` + `FMaterialInstanceAsset[]` + `grounded3CConfig` + `MASP/1` 会话契约 |
+| Maho Engine 适配器 | `maho-engine` | `MahoEngine` | `world_scene_manifest`（含 `benchmarkCameras[]` 审图机位） + `FMaterialDescriptor[]` + `FMaterialInstanceDescriptor[]` + `grounded3CConfig` + `MASP/1` 会话契约 |
 
 Maho 适配器是纯数据翻译：不启动引擎进程、不读二进制、不依赖 Maho 源码树，
 所有内容路径都是仓库相对的虚拟 POSIX 路径。
+
+`FMaterialDescriptor[]` / `FMaterialInstanceDescriptor[]` 是**编译计划记录**（原型、语义面、
+缓存 key、计划路径、引用计数），不是资产；真正的引擎文档只在项目导出时由
+[`src/backends/maho_material_emitter.mjs`](src/backends/maho_material_emitter.mjs) 写成
+`.mmat` / `.mmatinst` 两份带 `Guid` 的 JSON 文件，与 `world_scene_manifest.json` 一起落进项目 `Content/`。
+审图机位同理：`benchmarkCameras[]` 由最终世界盒与最终出生点确定性推导（`cam_overview` 3/4 俯视全局、
+`cam_entry` 出生点平视），无人工机位时也永远有可复核的画面。
 
 ## 确定性算子后端（零 DCC 依赖）
 

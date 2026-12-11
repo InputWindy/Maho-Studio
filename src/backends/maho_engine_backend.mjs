@@ -1,35 +1,79 @@
 /**
  * Maho Studio - Maho Engine adapter backend (one peer among many).
  *
- * This module is the ONLY place in the repository that knows Maho Engine
- * protocol vocabulary (`world_scene_manifest`, `FMaterialAsset`,
- * `FMaterialInstanceAsset`, `MASP/1`). It is registered through the neutral
- * `BackendRegistry` exactly like the dry-run reference backend, so the kernel,
- * IR contracts, operators and CLI stay completely engine-agnostic.
+ * This module is the ONLY place in the repository that knows Maho Engine protocol vocabulary
+ * (`world_scene_manifest`, `.mmat` / `.mmatinst` documents, `MASP/1`). It is registered through
+ * the neutral `BackendRegistry` exactly like the dry-run reference backend, so the kernel, IR
+ * contracts, operators and CLI stay completely engine-agnostic.
+ *
+ * TWO HALVES, ONE OWNER
+ *   1. PROJECTION (`translateAssetIR` / `compileSceneBundle`) is PURE data translation: no engine
+ *      process, no binary, no filesystem, no assumption that the engine is installed. It answers
+ *      "what would the engine load, and under which planned path".
+ *   2. EXPORT (`exportMahoWorldPackage`) is the project-side half. It owns the ONE filesystem in
+ *      this repository that is allowed to hold engine artifacts, and it is the only function here
+ *      that writes a byte: `describeCompileRequest` -> `partitionByCache` -> `compileLookDevRequest`
+ *      for the misses -> the returned `.png` / `.glb` bytes are written into `<project>/Content`,
+ *      the material emitters turn each surface into real `.mmat.json` / `.mmatinst.json`
+ *      documents, and one `world_scene_manifest.json` is written in the exact shape
+ *      `MahoEngine2`'s `ManifestParser.cpp` reads - including the deterministic `benchmarkCameras[]`
+ *      poses (`cam_overview` / `cam_entry`) a visual review renders without an authored camera.
+ *
+ * WHY THE BUNDLE CARRIES DESCRIPTORS, NOT ASSETS
+ *   `compileSceneBundle` reports `FMaterialDescriptor` / `FMaterialInstanceDescriptor` records: the
+ *   PLAN for a material (archetype, surface, cache key, planned path, usage counts). A `.mmat.json`
+ *   document is a different object with its own identity (`Guid`, `Params` schema, `SurfaceCode`)
+ *   that only exists once a project has written it, and it is emitted by
+ *   `maho_material_emitter.mjs`. Naming the two the same thing is how a report ends up claiming a
+ *   file it never produced, so the descriptor vocabulary is deliberately distinct.
  *
  * Hard rules honoured here:
- *   - pure data translation, no engine process, no binary, no filesystem;
- *   - zero hard-coded machine paths: every content path is a virtual,
- *     repository-relative POSIX path;
- *   - zero dependency on a Maho Engine source tree (no imports outside this
- *     repository, no assumption that the engine is installed).
+ *   - zero hard-coded machine paths: every path a DOCUMENT carries is a project-relative POSIX
+ *     path, and the manifest is checked against `assertNoMachinePath` before it is written;
+ *   - zero dependency on a Maho Engine source tree (no imports outside this repository, no
+ *     assumption that the engine is installed).
  */
+
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 
 import {
   PgpBackendError,
   assertNoMachinePath,
+  canonicalJsonFile,
+  canonicalStringify,
+  compareText,
   contentHash,
   isPlainObject,
   roundMetric,
+  sha256Hex,
   uniqueSorted,
 } from '../core/canonical.mjs';
 import {
+  STYLE_TYPES,
+  TEXTURE_ROLE_BY_INPUT_TYPE,
   assertValidAssetIR,
   assertValidGrounded3CSpec,
   assertValidSceneHierarchyIR,
   sortTextureInputTypes,
   sortVertexStreamTypes,
 } from '../core/ir_schemas.mjs';
+import {
+  buildCompileDescriptor,
+  describeCompileRequest,
+  deriveVertexStreamCompletionPlan,
+} from '../operators/op_stage4_compile_dcc.mjs';
+import {
+  compileLookDevRequest,
+  meshArtifactPathFor,
+  partitionByCache,
+} from '../executors/lookdev_compiler.mjs';
+import {
+  emitMahoMasterMaterial,
+  emitMahoMaterialInstance,
+  mapSemanticSurfaceToMahoShading,
+} from './maho_material_emitter.mjs';
 import {
   BACKEND_CAPABILITY_KEYS,
   ENGINE_BACKEND_CONTRACT_VERSION,
@@ -158,7 +202,10 @@ function buildMasterMaterials(refs) {
     let master = masters.get(ref.materialArchetypeId);
     if (!master) {
       master = {
-        assetClassType: 'FMaterialAsset',
+        // A DESCRIPTOR, not an asset: this record plans the master (surface, cache identity, usage)
+        // and names where the `.mmat.json` will be written. The document itself is emitted by
+        // `maho_material_emitter.mjs::emitMahoMasterMaterial` during a project export.
+        assetClassType: 'FMaterialDescriptor',
         masterMaterialId: ref.materialArchetypeId,
         materialPath: masterMaterialPath(ref.materialArchetypeId),
         surfaceType: ref.semanticSurfaceType,
@@ -198,7 +245,9 @@ function buildMaterialInstances(refs, declarations) {
     let instance = instances.get(ref.materialInstanceId);
     if (!instance) {
       instance = {
-        assetClassType: 'FMaterialInstanceAsset',
+        // A DESCRIPTOR, not an asset: the `.mmatinst.json` document (values only, guid identity)
+        // is emitted during a project export, not here.
+        assetClassType: 'FMaterialInstanceDescriptor',
         materialInstanceId: ref.materialInstanceId,
         masterMaterialId: ref.materialArchetypeId,
         materialPath: materialInstancePath(ref.materialInstanceId),
@@ -366,7 +415,7 @@ export function createMahoEngineBackend(options = {}) {
     contractVersion: ENGINE_BACKEND_CONTRACT_VERSION,
     displayName: 'Maho Engine Backend',
     description:
-      'Adapter that projects neutral PGP IR onto Maho Engine authoring contracts: world_scene_manifest, FMaterialAsset, FMaterialInstanceAsset and the MASP/1 session contract. Pure data translation with zero engine coupling.',
+      'Adapter that projects neutral PGP IR onto Maho Engine authoring contracts: world_scene_manifest, .mmat / .mmatinst material documents and the MASP/1 session contract, plus a native world package exporter. Pure data translation, with the one filesystem isolated inside exportMahoWorldPackage().',
     capabilities,
 
     describeCapabilities() {
@@ -460,9 +509,1155 @@ export function createMahoEngineBackend(options = {}) {
       assertNoMachinePath(bundle, 'Maho Engine world bundle');
       return Object.freeze(bundle);
     },
+
+    /**
+     * Export the native Maho Engine world package of one declared scene into a project directory.
+     *
+     * This is the only method of this backend that touches a filesystem. It asks the stateless DCC
+     * pipeline for bytes (`describeCompileRequest` -> `partitionByCache` -> `compileLookDevRequest`
+     * for the misses), writes them under `<project>/Content`, emits real `.mmat.json` /
+     * `.mmatinst.json` documents through `maho_material_emitter.mjs`, and writes one
+     * `world_scene_manifest.json` in the shape `MahoEngine2`'s `ManifestParser.cpp` reads -
+     * including the two deterministic `benchmarkCameras[]` poses (`cam_overview` / `cam_entry`),
+     * which are what a headless capture renders when nobody authored a camera.
+     *
+     * @param {{
+     *   declaredScene: object,
+     *   assets: object[],
+     *   payloadRootDirectory: string,
+     *   projectOutDir: string,
+     *   bakeResolution?: number,
+     *   bakeSeed?: number,
+     *   styleType?: string,
+     * }} request
+     * @returns {Promise<object>} the export report
+     */
+    async exportMahoWorldPackage(request = {}) {
+      return exportWorldPackage(request);
+    },
   };
 
   return defineEngineBackend(backend);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Native world package (the project-side export)                             */
+/* ------------------------------------------------------------------------- */
+
+/** Project-relative directory that holds every byte the engine loads. */
+const WORLD_CONTENT_DIRECTORY = 'Content';
+
+/** Where the world manifest lands, relative to the project directory. */
+const WORLD_MANIFEST_DIRECTORY = 'Content/Worlds';
+
+/** The one file name `MahoEngine2`'s `ManifestParser.cpp` searches for, recursively. */
+const WORLD_MANIFEST_FILE_NAME = 'world_scene_manifest.json';
+
+/** The `sourceEngine` value the engine reads to know which pipeline produced a package. */
+const WORLD_SOURCE_ENGINE = 'MahoStudio';
+
+/** Project-relative folders of the two material document families. */
+const WORLD_MASTER_MATERIAL_DIRECTORY = 'Content/Materials/masters';
+const WORLD_MATERIAL_INSTANCE_DIRECTORY = 'Content/Materials/instances';
+
+/** Real engine document suffixes: these files ARE assets, unlike the descriptor records above. */
+const MASTER_MATERIAL_FILE_EXTENSION = '.mmat.json';
+const MATERIAL_INSTANCE_FILE_EXTENSION = '.mmatinst.json';
+
+/** The mesh-side sidecar the project keeps beside each compiled `.glb`. */
+const MESH_METADATA_FILE_EXTENSION = '.meta.json';
+const MESH_METADATA_SCHEMA = 'maho.project.mesh_metadata/v1';
+const MESH_ARTIFACT_FILE_EXTENSION = '.glb';
+
+/** `ProjectImport::KUnboundVertexAuxSlot`: "this material reads no generic vertex slot". */
+const UNBOUND_VERTEX_AUX_SLOT = 0xff;
+
+/** `FProjectMaterialDesc::TangentSlot`'s own default: slot 0 is the tangent basis. */
+const TANGENT_VERTEX_AUX_SLOT = 0;
+
+/** The role `GENERIC_VERTEX_SLOT_BINDINGS` declares for the octahedral outline normal. */
+const OUTLINE_NORMAL_ROLE_TYPE = 'OutlineNormal';
+
+/** Identifier of the projected sun in `lights[]`. */
+const SUN_LIGHT_ID = 'sun_l0';
+const SUN_LIGHT_NAME = 'Sun';
+
+/** Name of the first (and, for a whole world, only needed) player start. */
+const PLAYER_START_NAME = 'player_start_0';
+
+/** Studio authors rotations in degrees; `rotationEuler` is the ECS component's radian field. */
+const DEGREES_TO_RADIANS = Math.PI / 180;
+
+/** Characters of a compile key that name a material instance (mirrors Op.4's `mi_<key>` rule). */
+const MATERIAL_INSTANCE_KEY_LENGTH = 16;
+
+/** Characters of a compile key that name a texture / mesh artifact. */
+const ARTIFACT_KEY_LENGTH = 12;
+
+/** Identifier and display name of the whole-world 3/4 review pose. */
+const OVERVIEW_CAMERA_ID = 'cam_overview';
+const OVERVIEW_CAMERA_NAME = 'Overview';
+
+/** Identifier and display name of the spawn's own eye-line review pose. */
+const ENTRY_CAMERA_ID = 'cam_entry';
+const ENTRY_CAMERA_NAME = 'Entry';
+
+/** Rounding of one camera record: `0.1 mm` for metres, `1e-6 rad` for the lens. */
+const CAMERA_METRES_DECIMALS = 4;
+const CAMERA_RADIANS_DECIMALS = 6;
+
+/**
+ * Vertical lens of every benchmark camera, in radians (`60` degrees).
+ *
+ * `ManifestParser.cpp` clamps `fovYRadians` into `[0.15, 2.6]`, and `FProjectBenchmarkCameraDesc`
+ * defaults to `60 * KDegToRad` itself: publishing the engine's own default keeps a published pose and
+ * the fallback the importer would otherwise substitute from being two different lenses.
+ */
+const BENCHMARK_CAMERA_FOV_Y_RADIANS = roundMetric(60 * DEGREES_TO_RADIANS, CAMERA_RADIANS_DECIMALS);
+
+/** Near plane in metres; `ManifestParser.cpp` replaces anything `<= 0.001` with its own `0.1`. */
+const BENCHMARK_CAMERA_NEAR_Z = 0.1;
+
+/**
+ * Declared far plane in metres.
+ *
+ * It is a LOWER BOUND, never a cap: each pose's far plane is widened to reach the farthest corner
+ * of the box that pose exists to frame (`farthestWorldCornerDistance`). A benchmark pose whose own
+ * subject is clipped by its far plane is not a benchmark pose, and this keeps the value honest for
+ * a 20 m courtyard and a 20 km terrain alike.
+ */
+const BENCHMARK_CAMERA_FAR_Z = 5000.0;
+
+/**
+ * The 3/4 overview bearing above the world centre, in degrees.
+ *
+ * Elevation and azimuth use the same convention as `environmentPayload.sun`: azimuth is measured
+ * from `+Z` towards `+X`, so the pose looks down the `+X +Z` diagonal of the world.
+ */
+const OVERVIEW_ELEVATION_DEGREES = 35;
+const OVERVIEW_AZIMUTH_DEGREES = 45;
+
+/**
+ * Eye height of the reference first-person view above the GROUNDED player start, in metres.
+ *
+ * `buildWorldPlayerStarts` grounds the start ON the terrain, so a camera written at the start's own
+ * `y` would sit in the surface with half its frame below ground. The studio's 3C rig is a
+ * human-scale capsule (`spec.collision.capsuleHalfHeightMeters`), which is the height this stands in
+ * for; the pose is a review reference, not the gameplay camera the 3C rig drives.
+ */
+const BENCHMARK_CAMERA_EYE_HEIGHT = 1.6;
+
+/** Below this horizontal separation (metres) two points carry no bearing: `atan2(0, 0)` is not one. */
+const HORIZONTAL_BEARING_EPSILON = 1e-6;
+
+/** Shortest eye-to-target distance, in metres: a view vector shorter than this is not a direction. */
+const BENCHMARK_CAMERA_MIN_LOOK_DISTANCE = 1;
+
+/** How far past the farthest framed corner a far plane must reach, in metres. */
+const BENCHMARK_CAMERA_FAR_MARGIN = 1;
+
+/**
+ * The emissive level written into `materials[]`.
+ *
+ * `1.0` is not a placeholder: `emitMahoMaterialInstance` already FOLDS the declared
+ * `emissiveIntensity` into the `Emissive` vector it writes, so the manifest restating the same
+ * factor would multiply it in twice (`WorldAssets.cpp` reads `emissiveFactor` and
+ * `emissiveIntensity` as two independent inputs).
+ */
+const EMISSIVE_INTENSITY_IDENTITY = 1;
+
+/** Texture inputs whose samples are authored in sRGB. */
+const SRGB_TEXTURE_INPUT_TYPES = Object.freeze(['Albedo', 'Emissive', 'StylizedRamp']);
+
+/** Texture inputs that hold a tangent-space normal map. */
+const NORMAL_MAP_TEXTURE_INPUT_TYPES = Object.freeze(['Normal']);
+
+/** Resolve one project-relative POSIX path against the project directory. */
+function projectAbsolutePath(projectOutDir, relativePosixPath) {
+  return path.join(projectOutDir, ...relativePosixPath.split('/'));
+}
+
+/** Write one project-relative file, creating the folders it needs. */
+async function writeProjectFile(projectOutDir, relativePosixPath, payload) {
+  const absolutePath = projectAbsolutePath(projectOutDir, relativePosixPath);
+  await mkdir(path.dirname(absolutePath), { recursive: true });
+  await writeFile(absolutePath, payload);
+}
+
+/**
+ * Project-relative path of the metadata sidecar that belongs to one compiled mesh.
+ *
+ * A compiled unit's collision proxies and its generic-slot declarations exist only in the bytes a
+ * `compileLookDevRequest()` call returns, so a warm project that keeps just the `.glb` can never
+ * rebuild the same manifest twice. The sidecar is what makes the cache honest: it is written with
+ * the mesh, it is part of the unit's artifact set (so a tree that lacks it is a cache MISS and gets
+ * recompiled), and it makes the cold and warm manifests byte-identical.
+ *
+ * @param {{ assetId: string, compileCacheKey: string }} unit
+ * @returns {string}
+ */
+function meshMetadataPathFor(unit) {
+  const glbPath = meshArtifactPathFor(unit);
+  if (!glbPath.endsWith(MESH_ARTIFACT_FILE_EXTENSION)) {
+    throw new PgpBackendError(`compiled mesh path "${glbPath}" is not a .glb artifact`, {
+      code: 'MESH_ARTIFACT_NOT_GLB',
+      details: { glbPath },
+    });
+  }
+  return `${glbPath.slice(0, glbPath.length - MESH_ARTIFACT_FILE_EXTENSION.length)}${MESH_METADATA_FILE_EXTENSION}`;
+}
+
+/**
+ * The 128-bit identity of one baked texture.
+ *
+ * `FAssetGuid` is two 64-bit halves parsed from 32 hex characters, so the first 32 hex characters
+ * of a SHA-256 ARE a guid. Deriving it from the artifact's project-relative path makes the identity
+ * a property of the file the bake published: the same map always lands on the same guid, and two
+ * different maps never share one.
+ *
+ * @param {string} contentPath project-relative POSIX path of the PNG
+ * @returns {string}
+ */
+function textureGuidFor(contentPath) {
+  return sha256Hex(
+    canonicalStringify({ assetNamespaceType: 'MahoTexture', contentPath }),
+  ).slice(0, 32);
+}
+
+/** Material instance id of one compiled unit (the same identity Op.4 publishes). */
+function materialInstanceIdFor(unit) {
+  return `mi_${unit.compileCacheKey.slice(0, MATERIAL_INSTANCE_KEY_LENGTH)}`;
+}
+
+/** One master material document per (archetype, semantic surface) pair. */
+function masterMaterialKeyFor(declaration) {
+  return `${declaration.materialArchetypeId}\u0000${declaration.semanticSurfaceType}`;
+}
+
+/** `[x, z]` centre of a region footprint (a missing footprint sits at the origin). */
+function footprintCentreXZ(region) {
+  const centre = isPlainObject(region?.spatialFootprint) ? region.spatialFootprint.centerXZ : null;
+  if (Array.isArray(centre) && centre.length >= 2 && centre.every((entry) => Number.isFinite(entry))) {
+    return [centre[0], centre[1]];
+  }
+  return [0, 0];
+}
+
+/** The L0 region the manifest's environment and bounds are projected from. */
+function resolveRootRegion(sceneIR) {
+  const regions = Array.isArray(sceneIR.regions) ? sceneIR.regions : [];
+  const root = regions.find((region) => region.regionId === sceneIR.rootRegionId);
+  const resolved = root ?? regions[0];
+  if (resolved === undefined) {
+    throw new PgpBackendError('a world package needs at least one region', {
+      code: 'EMPTY_SCENE',
+      details: { sceneId: sceneIR.sceneId },
+    });
+  }
+  return resolved;
+}
+
+/**
+ * Read the published `worldBoundsMeters` of the root region as a min/max box.
+ *
+ * The studio authors bounds as EXTENTS around the world centre, while `ManifestParser.cpp` reads a
+ * min/max pair (`worldBoundsMin` / `worldBoundsMax`) that the collision bake uses as the world
+ * centre when a package ships no player start. Converting here keeps the two conventions from
+ * silently disagreeing.
+ */
+function buildWorldBounds(sceneIR) {
+  const root = resolveRootRegion(sceneIR);
+  const payload = isPlainObject(root.environmentPayload) ? root.environmentPayload : {};
+  const extents = payload.worldBoundsMeters;
+  const usable =
+    Array.isArray(extents) &&
+    extents.length >= 3 &&
+    extents.slice(0, 3).every((entry) => Number.isFinite(entry) && entry > 0);
+  if (!usable) {
+    throw new PgpBackendError('the root region declares no positive worldBoundsMeters', {
+      code: 'MISSING_WORLD_BOUNDS',
+      details: { regionId: root.regionId },
+    });
+  }
+  const [centreX, centreZ] = footprintCentreXZ(root);
+  return {
+    min: [centreX - extents[0] / 2, 0, centreZ - extents[2] / 2],
+    max: [centreX + extents[0] / 2, extents[1], centreZ + extents[2] / 2],
+  };
+}
+
+/**
+ * Project the L0 `environmentPayload.sun` onto one `lights[]` record.
+ *
+ * `direction` is the direction the light TRAVELS (`WorldEnvironment.cpp` reconstitutes the sun as
+ * `-direction`), so it is the negation of the unit vector towards the sun. Azimuth is measured from
+ * `+Z` towards `+X`; elevation is the authored angle above the horizon. The intensity travels in the
+ * unit a directional light is graded in (lux) and is not re-curved here.
+ */
+function buildWorldLights(sceneIR, worldBounds) {
+  const root = resolveRootRegion(sceneIR);
+  const payload = isPlainObject(root.environmentPayload) ? root.environmentPayload : {};
+  const sun = isPlainObject(payload.sun) ? payload.sun : null;
+  if (sun === null) {
+    throw new PgpBackendError('the root region declares no sun in environmentPayload', {
+      code: 'MISSING_SUN_LIGHT',
+      details: { regionId: root.regionId },
+    });
+  }
+  const elevationDegrees = sun.elevationDegrees;
+  const azimuthDegrees = sun.azimuthDegrees;
+  const intensityLux = sun.intensityLux;
+  const colour = Array.isArray(sun.colorTint) ? sun.colorTint.slice(0, 3) : null;
+  if (!Number.isFinite(elevationDegrees) || !Number.isFinite(azimuthDegrees)) {
+    throw new PgpBackendError('the root region sun has no finite elevation / azimuth', {
+      code: 'INVALID_SUN_ANGLES',
+      details: { elevationDegrees, azimuthDegrees },
+    });
+  }
+  if (!Number.isFinite(intensityLux) || intensityLux <= 0) {
+    throw new PgpBackendError('the root region sun has no positive intensityLux', {
+      code: 'INVALID_SUN_INTENSITY',
+      details: { intensityLux },
+    });
+  }
+  if (colour === null || colour.length < 3 || !colour.every((entry) => Number.isFinite(entry))) {
+    throw new PgpBackendError('the root region sun has no finite colour tint', {
+      code: 'INVALID_SUN_COLOUR',
+      details: { colorTint: sun.colorTint },
+    });
+  }
+  const elevation = elevationDegrees * DEGREES_TO_RADIANS;
+  const azimuth = azimuthDegrees * DEGREES_TO_RADIANS;
+  const toSun = [
+    Math.cos(elevation) * Math.sin(azimuth),
+    Math.sin(elevation),
+    Math.cos(elevation) * Math.cos(azimuth),
+  ];
+  const length = Math.hypot(...toSun);
+  if (!(length > 0)) {
+    throw new PgpBackendError('the root region sun projects to a degenerate direction', {
+      code: 'INVALID_SUN_ANGLES',
+      details: { elevationDegrees, azimuthDegrees },
+    });
+  }
+  const direction = toSun.map((component) => roundMetric(-component / length, 6));
+  return [
+    {
+      lightId: SUN_LIGHT_ID,
+      lightName: SUN_LIGHT_NAME,
+      // `ParseLightTypeName` maps exactly this spelling onto its directional ordinal.
+      lightType: 'Directional',
+      position: [
+        roundMetric((worldBounds.min[0] + worldBounds.max[0]) / 2, 4),
+        roundMetric(worldBounds.max[1], 4),
+        roundMetric((worldBounds.min[2] + worldBounds.max[2]) / 2, 4),
+      ],
+      direction,
+      color: colour.map((component) => roundMetric(component, 6)),
+      // A directional light is graded in lux (`AtmosphereLuxToLinearSunRadiance`), which is exactly
+      // what `environmentPayload.sun.intensityLux` carries.
+      intensity: roundMetric(intensityLux, 4),
+      castShadow: true,
+    },
+  ];
+}
+
+/**
+ * The ground plane a player start is placed on: the L0 terrain's base elevation, else the lowest
+ * placed instance, else the origin.
+ */
+function resolveGroundElevation(sceneIR, positions) {
+  const root = resolveRootRegion(sceneIR);
+  const payload = isPlainObject(root.environmentPayload) ? root.environmentPayload : {};
+  const terrain = isPlainObject(payload.terrainMacro) ? payload.terrainMacro : null;
+  if (terrain !== null && Number.isFinite(terrain.baseElevationMeters)) {
+    return terrain.baseElevationMeters;
+  }
+  const heights = positions
+    .map((position) => position[1])
+    .filter((value) => typeof value === 'number' && Number.isFinite(value));
+  return heights.length > 0 ? Math.min(...heights) : 0;
+}
+
+/** One grounded player start at the world centre, on the resolved ground plane. */
+function buildWorldPlayerStarts(sceneIR, positions, worldBounds) {
+  const root = resolveRootRegion(sceneIR);
+  const [centreX, centreZ] = footprintCentreXZ(root);
+  const ground = resolveGroundElevation(sceneIR, positions);
+  const clamped = Math.min(Math.max(ground, worldBounds.min[1]), worldBounds.max[1]);
+  return [
+    {
+      name: PLAYER_START_NAME,
+      position: [roundMetric(centreX, 4), roundMetric(clamped, 4), roundMetric(centreZ, 4)],
+      // The 3C rig owns orientation; a world package invents no facing it cannot support.
+      yawRadians: 0,
+    },
+  ];
+}
+
+/** Distance from one point to the farthest corner of the world box. */
+function farthestWorldCornerDistance(position, worldBounds) {
+  let farthest = 0;
+  for (const x of [worldBounds.min[0], worldBounds.max[0]]) {
+    for (const y of [worldBounds.min[1], worldBounds.max[1]]) {
+      for (const z of [worldBounds.min[2], worldBounds.max[2]]) {
+        farthest = Math.max(
+          farthest,
+          Math.hypot(x - position[0], y - position[1], z - position[2]),
+        );
+      }
+    }
+  }
+  return farthest;
+}
+
+/**
+ * The deterministic benchmark poses of a world - what a reviewer renders when no human authored a
+ * camera.
+ *
+ * Two poses, because a visual review always asks two questions:
+ *   - `cam_overview` - "does the whole world hold together?": the world box's bounding sphere is
+ *     fitted into the vertical lens from an elevated 3/4 bearing. Fitting the SPHERE is the one
+ *     formulation that holds for every box size, every yaw and every viewport whose aspect ratio is
+ *     `>= 1` (a horizontal fit would clip the top and bottom of a narrow frame; a per-axis fit would
+ *     have to know which axis is wider, which is a property of the viewport and not of the world);
+ *   - `cam_entry` - "what does the player see first?": the level eye-line view from the grounded
+ *     player start toward the world centre.
+ *
+ * Both poses are pure functions of `worldBounds` and `playerStarts[0]`, so two exports of one scene
+ * publish the same framing byte for byte: no clock, no randomness, and no authoring step that a
+ * re-export could forget.
+ *
+ * @param {{ min: number[], max: number[] }} worldBounds inclusive world box, in metres
+ * @param {Array<{ name: string, position: number[], yawRadians: number }>} playerStarts
+ * @returns {Array<object>} `benchmarkCameras[]` records in the shape `ManifestParser.cpp` reads
+ */
+function buildWorldBenchmarkCameras(worldBounds, playerStarts) {
+  const centre = [
+    (worldBounds.min[0] + worldBounds.max[0]) / 2,
+    (worldBounds.min[1] + worldBounds.max[1]) / 2,
+    (worldBounds.min[2] + worldBounds.max[2]) / 2,
+  ];
+  const halfExtents = [
+    (worldBounds.max[0] - worldBounds.min[0]) / 2,
+    (worldBounds.max[1] - worldBounds.min[1]) / 2,
+    (worldBounds.max[2] - worldBounds.min[2]) / 2,
+  ];
+  const radius = Math.hypot(halfExtents[0], halfExtents[1], halfExtents[2]);
+  if (!(radius > 0)) {
+    throw new PgpBackendError('the world box collapsed to a point, so no camera can frame it', {
+      code: 'DEGENERATE_WORLD_BOUNDS',
+      details: { worldBoundsMin: worldBounds.min, worldBoundsMax: worldBounds.max },
+    });
+  }
+  const start = Array.isArray(playerStarts) ? playerStarts[0] : undefined;
+  if (start === undefined) {
+    throw new PgpBackendError('the entry benchmark pose needs a player start to stand on', {
+      code: 'BENCHMARK_CAMERA_WITHOUT_PLAYER_START',
+    });
+  }
+
+  /** Round one metric triple of a camera record. */
+  const metres = (vector) =>
+    vector.map((component) => roundMetric(component, CAMERA_METRES_DECIMALS));
+  /** The far plane that actually reaches the geometry this pose frames, with a 1 m guard band. */
+  const farPlaneFor = (position) =>
+    roundMetric(
+      Math.max(
+        BENCHMARK_CAMERA_FAR_Z,
+        farthestWorldCornerDistance(position, worldBounds) + BENCHMARK_CAMERA_FAR_MARGIN,
+      ),
+      CAMERA_METRES_DECIMALS,
+    );
+
+  // ── cam_overview: the whole box, from an elevated 3/4 bearing ────────────────────────────────
+  //
+  // `sin(fov / 2)` is the half-angle of the cone that just contains a sphere of `radius` at that
+  // distance, so the pose frames the ENTIRE world - nothing is cut off by the lens.
+  const overviewDistance = radius / Math.sin(BENCHMARK_CAMERA_FOV_Y_RADIANS / 2);
+  const elevation = OVERVIEW_ELEVATION_DEGREES * DEGREES_TO_RADIANS;
+  const azimuth = OVERVIEW_AZIMUTH_DEGREES * DEGREES_TO_RADIANS;
+  const overviewPosition = [
+    centre[0] + overviewDistance * Math.cos(elevation) * Math.sin(azimuth),
+    centre[1] + overviewDistance * Math.sin(elevation),
+    centre[2] + overviewDistance * Math.cos(elevation) * Math.cos(azimuth),
+  ];
+
+  // ── cam_entry: the spawn's own eye line, toward the world centre ─────────────────────────────
+  const startPosition = start.position;
+  const bearingX = centre[0] - startPosition[0];
+  const bearingZ = centre[2] - startPosition[2];
+  const separation = Math.hypot(bearingX, bearingZ);
+  const yaw = Number.isFinite(start.yawRadians) ? start.yawRadians : 0;
+  // A spawn that sits exactly on the centre has no bearing to it (`atan2(0, 0)` is not a direction);
+  // the only direction left that is a fact of the manifest is the start's own declared yaw, which is
+  // measured like the sun's azimuth - from `+Z` towards `+X`.
+  const forward = separation > HORIZONTAL_BEARING_EPSILON
+    ? [bearingX / separation, 0, bearingZ / separation]
+    : [Math.sin(yaw), 0, Math.cos(yaw)];
+  const eye = [
+    startPosition[0],
+    startPosition[1] + BENCHMARK_CAMERA_EYE_HEIGHT,
+    startPosition[2],
+  ];
+  // A LEVEL view: the target shares the eye's height. Aiming at the centre's `y` instead would pitch
+  // a ground-level camera into the ground it stands on, which is a pose no player ever sees. The
+  // target lands on the bearing itself, a minimum of one metre ahead so the view vector survives
+  // metric rounding even when the spawn stands a hair off the centre.
+  const lookDistance = Math.max(separation, BENCHMARK_CAMERA_MIN_LOOK_DISTANCE);
+  const entryTarget = [
+    eye[0] + forward[0] * lookDistance,
+    eye[1],
+    eye[2] + forward[2] * lookDistance,
+  ];
+
+  return [
+    {
+      cameraId: OVERVIEW_CAMERA_ID,
+      name: OVERVIEW_CAMERA_NAME,
+      position: metres(overviewPosition),
+      target: metres(centre),
+      fovYRadians: BENCHMARK_CAMERA_FOV_Y_RADIANS,
+      nearZ: roundMetric(BENCHMARK_CAMERA_NEAR_Z, CAMERA_METRES_DECIMALS),
+      farZ: farPlaneFor(overviewPosition),
+    },
+    {
+      cameraId: ENTRY_CAMERA_ID,
+      name: ENTRY_CAMERA_NAME,
+      position: metres(eye),
+      target: metres(entryTarget),
+      fovYRadians: BENCHMARK_CAMERA_FOV_Y_RADIANS,
+      nearZ: roundMetric(BENCHMARK_CAMERA_NEAR_Z, CAMERA_METRES_DECIMALS),
+      farZ: farPlaneFor(eye),
+    },
+  ];
+}
+
+/**
+ * Resolve every declaration of a scene to the compile unit it was described under.
+ *
+ * The link is recomputed, not guessed: `describeCompileRequest` and `compileLookDevRequest` both
+ * derive their key through `buildCompileDescriptor`, and the RESOLVED bake knobs come from the
+ * described request itself - so this cannot drift from the keys the compiler will use.
+ *
+ * @param {{ declaredScene: object, assets: object[], bakeResolution?: number, bakeSeed?: number }} request
+ * @returns {{ described: object, declarations: object[] }}
+ */
+function collectWorldDeclarations({ declaredScene, assets, bakeResolution, bakeSeed }) {
+  const described = describeCompileRequest({ declaredScene, assets, bakeResolution, bakeSeed });
+  const unitsByKey = new Map(described.units.map((unit) => [unit.compileCacheKey, unit]));
+  const assetsById = new Map(assets.map((asset) => [asset.assetId, asset]));
+  const styleType = declaredScene.styleType;
+  const declarations = [];
+  for (const region of declaredScene.regions) {
+    const entitiesById = new Map(region.geometryEntities.map((entity) => [entity.entityId, entity]));
+    for (const declaration of region.materialDeclarations) {
+      const entity = entitiesById.get(declaration.entityId);
+      const asset = entity === undefined ? undefined : assetsById.get(entity.assetId);
+      if (entity === undefined || asset === undefined) {
+        // `describeCompileRequest` skips exactly these two cases: there is no unit to export.
+        continue;
+      }
+      const vertexStreamPlan = deriveVertexStreamCompletionPlan(entity, declaration, asset);
+      const descriptor = buildCompileDescriptor({
+        asset,
+        entity,
+        declaration,
+        styleType,
+        vertexStreamPlan,
+        bakeResolution: described.bakeResolution,
+        bakeSeed: described.bakeSeed,
+      });
+      const compileCacheKey = contentHash(descriptor);
+      const unit = unitsByKey.get(compileCacheKey);
+      if (unit === undefined) {
+        throw new PgpBackendError(
+          `declaration "${declaration.declarationId}" resolved to a compile key the request does not describe`,
+          {
+            code: 'DESCRIBED_UNIT_MISSING',
+            details: { declarationId: declaration.declarationId, compileCacheKey },
+          },
+        );
+      }
+      declarations.push({ region, entity, declaration, unit });
+    }
+  }
+  return { described, declarations };
+}
+
+/**
+ * Group the declarations into the master materials a project must ship.
+ *
+ * A master document is ONE shading identity (domain + blend + shading model + parameter schema), so
+ * its key is the archetype AND the semantic surface: L0 consolidation can merge several surfaces
+ * onto one archetype id, and emitting one document for both would make one of them render with the
+ * other's blend mode. The required texture inputs are the UNION over the group, because the emitter
+ * declares a slot (the ramp LUT) only when asked to - and an instance that binds a slot its parent
+ * never declared is silently inert.
+ */
+function buildMasterSpecifications(declarations) {
+  const surfacesByArchetype = new Map();
+  for (const { declaration } of declarations) {
+    const archetypeId = declaration.materialArchetypeId;
+    if (!surfacesByArchetype.has(archetypeId)) {
+      surfacesByArchetype.set(archetypeId, new Set());
+    }
+    surfacesByArchetype.get(archetypeId).add(declaration.semanticSurfaceType);
+  }
+  const specifications = new Map();
+  for (const { declaration } of declarations) {
+    const masterKey = masterMaterialKeyFor(declaration);
+    let specification = specifications.get(masterKey);
+    if (specification === undefined) {
+      const surfaces = [...surfacesByArchetype.get(declaration.materialArchetypeId)].sort(compareText);
+      specification = {
+        masterKey,
+        materialName:
+          surfaces.length === 1
+            ? declaration.materialArchetypeId
+            : `${declaration.materialArchetypeId}_${toContentSlug(declaration.semanticSurfaceType)}`,
+        semanticSurfaceType: declaration.semanticSurfaceType,
+        requiredTextureInputTypes: new Set(),
+      };
+      specifications.set(masterKey, specification);
+    }
+    for (const textureInputType of declaration.requiredTextureInputTypes) {
+      specification.requiredTextureInputTypes.add(textureInputType);
+    }
+  }
+  return specifications;
+}
+
+/** Emit one real `.mmat.json` document per master specification. */
+function emitWorldMasters(specifications, styleType) {
+  const masters = new Map();
+  const names = new Set();
+  const contentPaths = new Set();
+  const ordered = [...specifications.values()].sort((left, right) =>
+    compareText(left.materialName, right.materialName),
+  );
+  for (const specification of ordered) {
+    if (names.has(specification.materialName)) {
+      throw new PgpBackendError(`two master materials are named "${specification.materialName}"`, {
+        code: 'DUPLICATE_MASTER_MATERIAL_NAME',
+        details: { materialName: specification.materialName },
+      });
+    }
+    names.add(specification.materialName);
+    const document = emitMahoMasterMaterial({
+      materialArchetypeId: specification.materialName,
+      semanticSurfaceType: specification.semanticSurfaceType,
+      styleType,
+      requiredTextureInputTypes: sortTextureInputTypes([...specification.requiredTextureInputTypes]),
+    });
+    const contentPath = `${WORLD_MASTER_MATERIAL_DIRECTORY}/${toContentSlug(
+      specification.materialName,
+    )}${MASTER_MATERIAL_FILE_EXTENSION}`;
+    if (contentPaths.has(contentPath)) {
+      throw new PgpBackendError(`two master materials would be written to "${contentPath}"`, {
+        code: 'DUPLICATE_MASTER_MATERIAL_PATH',
+        details: { contentPath, materialName: specification.materialName },
+      });
+    }
+    contentPaths.add(contentPath);
+    masters.set(specification.masterKey, { specification, document, contentPath });
+  }
+  return masters;
+}
+
+/** The published texture files of one compiled unit, in manifest order. */
+function buildTextureRecords(unit) {
+  const records = [];
+  for (const entry of unit.textureCompilationPlan) {
+    if (entry.artifactOutputType !== 'File') {
+      continue;
+    }
+    const roleName = TEXTURE_ROLE_BY_INPUT_TYPE[entry.textureInputType];
+    if (typeof roleName !== 'string') {
+      throw new PgpBackendError(
+        `texture input "${entry.textureInputType}" claims a file but publishes no role`,
+        {
+          code: 'UNPUBLISHED_TEXTURE_ROLE',
+          details: { compileCacheKey: unit.compileCacheKey, textureInputType: entry.textureInputType },
+        },
+      );
+    }
+    records.push({
+      textureInputType: entry.textureInputType,
+      textureId: `tex_${unit.compileCacheKey.slice(0, ARTIFACT_KEY_LENGTH)}_${toContentSlug(
+        entry.textureInputType,
+      )}`,
+      contentPath: entry.outputPath,
+      pngPath: `${WORLD_CONTENT_DIRECTORY}/${entry.outputPath}`,
+      srgb: SRGB_TEXTURE_INPUT_TYPES.includes(entry.textureInputType),
+      isNormalMap: NORMAL_MAP_TEXTURE_INPUT_TYPES.includes(entry.textureInputType),
+    });
+  }
+  return records;
+}
+
+/** The declared default of one master parameter, as a 4-component vector. */
+function masterParameterDefault(document, name) {
+  const parameter = document.Params.find((entry) => entry.Name === name);
+  if (parameter === undefined || !Array.isArray(parameter.DefaultFloat4)) {
+    return null;
+  }
+  return [...parameter.DefaultFloat4];
+}
+
+/**
+ * Build the `materials[]` record and the `.mmatinst.json` document of one compiled unit.
+ *
+ * Every scalar / vector the record publishes is READ BACK from the instance document instead of
+ * being recomputed from the declaration: `WorldAssets.cpp` pushes the manifest's `roughnessFactor`,
+ * `metallicFactor` and `baseColorFactor` onto the live instance AFTER `CreateInstance`, so a
+ * manifest that disagreed with its own `.mmatinst` would silently overwrite it. Deriving both from
+ * one document makes that disagreement unrepresentable.
+ */
+function emitUnitMaterial({ unit, record, master, textureRecords, styleType, outlineNormalSlot }) {
+  const semanticSurfaceType = record.declaration.semanticSurfaceType;
+  const materialInstanceId = materialInstanceIdFor(unit);
+  const textureGuids = Object.fromEntries(
+    textureRecords.map((entry) => [entry.textureInputType, textureGuidFor(entry.contentPath)]),
+  );
+  const instanceDocument = emitMahoMaterialInstance({
+    materialInstanceId,
+    masterMaterialGuid: master.document.Guid,
+    masterMaterialId: master.document.Name,
+    semanticSurfaceType,
+    styleType,
+    materialParameters: record.declaration.materialParameters,
+    textureGuids,
+  });
+  const contentPath = `${WORLD_MATERIAL_INSTANCE_DIRECTORY}/${toContentSlug(
+    materialInstanceId,
+  )}${MATERIAL_INSTANCE_FILE_EXTENSION}`;
+
+  const scalarOverride = (name) => instanceDocument.ScalarOverrides.find((entry) => entry.Name === name);
+  const vectorOverride = (name) => instanceDocument.VectorOverrides.find((entry) => entry.Name === name);
+  const baseColorOverride = vectorOverride('BaseColor');
+  const emissiveOverride = vectorOverride('Emissive');
+  const roughnessOverride = scalarOverride('Roughness');
+  const metallicOverride = scalarOverride('Metallic');
+  const shading = mapSemanticSurfaceToMahoShading(semanticSurfaceType, styleType);
+
+  const baseColorFactor = baseColorOverride
+    ? [...baseColorOverride.Value]
+    : masterParameterDefault(master.document, 'BaseColor') ?? [1, 1, 1, 1];
+  const roughnessDefault = masterParameterDefault(master.document, 'Roughness');
+  const metallicDefault = masterParameterDefault(master.document, 'Metallic');
+  const emissiveDefault = masterParameterDefault(master.document, 'Emissive') ?? [0, 0, 0, 1];
+  const emissiveFactor = (emissiveOverride ? emissiveOverride.Value : emissiveDefault).slice(0, 3);
+
+  const textureIdByInputType = new Map(textureRecords.map((entry) => [entry.textureInputType, entry.textureId]));
+  const material = {
+    materialId: materialInstanceId,
+    baseColorFactor: baseColorFactor.map((component) => roundMetric(component, 6)),
+    roughnessFactor: roundMetric(
+      roughnessOverride ? roughnessOverride.Value : (roughnessDefault?.[0] ?? 1),
+      6,
+    ),
+    metallicFactor: roundMetric(metallicOverride ? metallicOverride.Value : (metallicDefault?.[0] ?? 1), 6),
+    emissiveIntensity: EMISSIVE_INTENSITY_IDENTITY,
+    emissiveFactor: emissiveFactor.map((component) => roundMetric(component, 6)),
+    shadingModelType: shading.shadingModelType,
+    blendModeType: shading.blendModeType,
+    twoSided: shading.bTwoSided,
+    semanticSurfaceType,
+    // NEVER a tint slot: `COLOR_0` carries the baked semantic masks, and multiplying them into
+    // every albedo is the exact defect `VertexTintSlot = 0xFF` exists to prevent.
+    vertexTintSlot: UNBOUND_VERTEX_AUX_SLOT,
+    tangentSlot: TANGENT_VERTEX_AUX_SLOT,
+    outlineNormalSlot,
+    albedoTextureId: textureIdByInputType.get('Albedo') ?? '',
+    normalTextureId: textureIdByInputType.get('Normal') ?? '',
+    ormTextureId: textureIdByInputType.get('Orm') ?? '',
+    emissiveTextureId: textureIdByInputType.get('Emissive') ?? '',
+    rampTextureId: textureIdByInputType.get('StylizedRamp') ?? '',
+    mmatPath: master.contentPath,
+    mmatinstPath: contentPath,
+  };
+  return { instanceDocument, contentPath, material };
+}
+
+/**
+ * Export the complete native world package of one declared scene into a project directory.
+ *
+ * THE STATELESS CONTRACT THIS KEEPS
+ *   `describeCompileRequest` answers "what would be produced, under which key" without producing
+ *   it; the project (this function) checks its own `Content/` tree for every artifact a unit owns -
+ *   its PNGs, its compiled mesh and that mesh's metadata sidecar - and asks `compileLookDevRequest`
+ *   for the misses ONLY. Nothing in the DCC pipeline learns where the project is.
+ *
+ * @param {{
+ *   declaredScene: object,
+ *   assets: object[],
+ *   payloadRootDirectory: string,
+ *   projectOutDir: string,
+ *   bakeResolution?: number,
+ *   bakeSeed?: number,
+ *   styleType?: string,
+ * }} request
+ * @returns {Promise<{
+ *   manifestPath: string,
+ *   worldName: string,
+ *   meshCount: number,
+ *   textureCount: number,
+ *   materialCount: number,
+ *   instanceCount: number,
+ *   compiledUnitCount: number,
+ *   cachedUnitCount: number,
+ *   masterMaterialCount: number,
+ *   materialInstanceCount: number,
+ * }>}
+ */
+async function exportWorldPackage(request) {
+  if (!isPlainObject(request)) {
+    throw new PgpBackendError('exportMahoWorldPackage requires a request object', {
+      code: 'INVALID_EXPORT_REQUEST',
+    });
+  }
+  const { declaredScene, assets, payloadRootDirectory, projectOutDir } = request;
+  assertValidSceneHierarchyIR(declaredScene, 'DeclaredMaterialScene');
+  if (declaredScene.stageType !== 'DeclaredMaterialScene') {
+    throw new PgpBackendError(
+      `exportMahoWorldPackage requires a DeclaredMaterialScene, received "${declaredScene.stageType}"`,
+      { code: 'WRONG_SCENE_STAGE', details: { stageType: declaredScene.stageType } },
+    );
+  }
+  if (!Array.isArray(assets) || assets.length === 0) {
+    throw new PgpBackendError('exportMahoWorldPackage requires the AssetIR library in `assets`', {
+      code: 'ASSET_LIBRARY_REQUIRED',
+    });
+  }
+  for (const asset of assets) {
+    assertValidAssetIR(asset, `AssetIR ${asset?.assetId ?? '<unknown>'}`);
+  }
+  if (typeof payloadRootDirectory !== 'string' || payloadRootDirectory.length === 0) {
+    throw new PgpBackendError(
+      'exportMahoWorldPackage requires payloadRootDirectory so the source meshes can be resolved',
+      { code: 'PAYLOAD_ROOT_REQUIRED' },
+    );
+  }
+  if (typeof projectOutDir !== 'string' || projectOutDir.length === 0) {
+    throw new PgpBackendError('exportMahoWorldPackage requires projectOutDir', {
+      code: 'PROJECT_OUT_DIR_REQUIRED',
+    });
+  }
+  const styleType = request.styleType === undefined || request.styleType === null
+    ? declaredScene.styleType
+    : request.styleType;
+  if (!STYLE_TYPES.includes(styleType)) {
+    throw new PgpBackendError(`styleType must be one of ${STYLE_TYPES.join(' / ')}`, {
+      code: 'INVALID_STYLE_TYPE',
+      details: { styleType },
+    });
+  }
+  if (styleType !== declaredScene.styleType) {
+    // The style is not a render-time filter: it decided WHICH vertex streams and texture roles the
+    // scene compiled. Restyling at export would publish materials whose compiled meshes cannot feed
+    // them (a toon master over a mesh that was never given an outline normal), so the declared
+    // scene wins and a caller that wants another style re-runs Stage 1..3B.
+    throw new PgpBackendError(
+      `the declared scene is "${declaredScene.styleType}", so it cannot be exported as "${styleType}"`,
+      {
+        code: 'STYLE_NOT_DECLARED',
+        details: { declaredStyleType: declaredScene.styleType, requestedStyleType: styleType },
+      },
+    );
+  }
+
+  const resolvedProjectOutDir = path.resolve(projectOutDir);
+  const resolvedPayloadRootDirectory = path.resolve(payloadRootDirectory);
+  const contentRoot = projectAbsolutePath(resolvedProjectOutDir, WORLD_CONTENT_DIRECTORY);
+
+  const { described, declarations } = collectWorldDeclarations({
+    declaredScene,
+    assets,
+    bakeResolution: request.bakeResolution,
+    bakeSeed: request.bakeSeed,
+  });
+
+  // ── The project-side cache ──────────────────────────────────────────────────────────────────
+  //
+  // A unit is held only when EVERY byte it owns is already on disk. The mesh and its metadata
+  // sidecar join `artifactPaths` because they are artifacts of the same unit: a tree with the PNGs
+  // but no compiled mesh is a miss, not a hit.
+  const cachePartition = partitionByCache(
+    {
+      ...described,
+      units: described.units.map((unit) => ({
+        ...unit,
+        artifactPaths: uniqueSorted([
+          ...unit.artifactPaths,
+          meshArtifactPathFor(unit),
+          meshMetadataPathFor(unit),
+        ]),
+      })),
+    },
+    (artifactPath) => existsSync(projectAbsolutePath(contentRoot, artifactPath)),
+  );
+
+  const compiled = await compileLookDevRequest({
+    declaredScene,
+    assets,
+    payloadRootDirectory: resolvedPayloadRootDirectory,
+    missKeys: cachePartition.missingKeys,
+    bakeResolution: described.bakeResolution,
+    bakeSeed: described.bakeSeed,
+  });
+
+  // ── Write what the compile returned, and nothing else ──────────────────────────────────────
+  for (const unit of compiled.units) {
+    if (unit.statusType !== 'Compiled') {
+      continue;
+    }
+    for (const artifact of unit.artifacts) {
+      await writeProjectFile(contentRoot, artifact.artifactPath, artifact.bytes);
+    }
+    await writeProjectFile(contentRoot, unit.meshArtifact.artifactPath, unit.meshArtifact.bytes);
+    await writeProjectFile(
+      contentRoot,
+      meshMetadataPathFor(unit),
+      canonicalJsonFile({
+        schemaType: MESH_METADATA_SCHEMA,
+        schemaVersion: 1,
+        compileCacheKey: unit.compileCacheKey,
+        assetId: unit.assetId,
+        meshPath: unit.meshArtifact.artifactPath,
+        collisionProxies: unit.collisionProxies,
+        vertexSlotBindings: unit.vertexSlotBindings,
+      }),
+    );
+  }
+
+  // ── Resolve the mesh-side facts for EVERY unit, warm or cold ────────────────────────────────
+  const meshMetadataByKey = new Map();
+  for (const unit of described.units) {
+    const metadataPath = meshMetadataPathFor(unit);
+    let text;
+    try {
+      text = await readFile(projectAbsolutePath(contentRoot, metadataPath), 'utf8');
+    } catch (error) {
+      throw new PgpBackendError(
+        `compiled mesh metadata "${WORLD_CONTENT_DIRECTORY}/${metadataPath}" is missing: ${error.code ?? error.message}`,
+        { code: 'MESH_METADATA_MISSING', details: { compileCacheKey: unit.compileCacheKey } },
+      );
+    }
+    let metadata;
+    try {
+      metadata = JSON.parse(text);
+    } catch (error) {
+      throw new PgpBackendError(
+        `compiled mesh metadata "${WORLD_CONTENT_DIRECTORY}/${metadataPath}" is not valid JSON: ${error.message}`,
+        { code: 'MESH_METADATA_INVALID', details: { compileCacheKey: unit.compileCacheKey } },
+      );
+    }
+    if (!Array.isArray(metadata.collisionProxies) || !Array.isArray(metadata.vertexSlotBindings)) {
+      throw new PgpBackendError(
+        `compiled mesh metadata "${WORLD_CONTENT_DIRECTORY}/${metadataPath}" is not a mesh metadata document`,
+        { code: 'MESH_METADATA_INVALID', details: { compileCacheKey: unit.compileCacheKey } },
+      );
+    }
+    meshMetadataByKey.set(unit.compileCacheKey, metadata);
+  }
+
+  // ── Material documents ──────────────────────────────────────────────────────────────────────
+  const masterSpecifications = buildMasterSpecifications(declarations);
+  const masters = emitWorldMasters(masterSpecifications, styleType);
+  for (const master of masters.values()) {
+    await writeProjectFile(
+      resolvedProjectOutDir,
+      master.contentPath,
+      canonicalJsonFile(master.document),
+    );
+  }
+
+  const representativeByUnitKey = new Map();
+  for (const record of declarations) {
+    if (!representativeByUnitKey.has(record.unit.compileCacheKey)) {
+      representativeByUnitKey.set(record.unit.compileCacheKey, record);
+    }
+  }
+
+  const unitEntries = new Map();
+  const textures = [];
+  const meshes = [];
+  const materials = [];
+  for (const unit of described.units) {
+    const record = representativeByUnitKey.get(unit.compileCacheKey);
+    if (record === undefined) {
+      throw new PgpBackendError(`compile unit "${unit.compileCacheKey}" has no declaration to bind`, {
+        code: 'UNIT_WITHOUT_DECLARATION',
+        details: { compileCacheKey: unit.compileCacheKey },
+      });
+    }
+    const master = masters.get(masterMaterialKeyFor(record.declaration));
+    if (master === undefined) {
+      throw new PgpBackendError(`compile unit "${unit.compileCacheKey}" has no master material`, {
+        code: 'UNIT_WITHOUT_MASTER',
+        details: { compileCacheKey: unit.compileCacheKey },
+      });
+    }
+    const metadata = meshMetadataByKey.get(unit.compileCacheKey);
+    const outlineBinding = metadata.vertexSlotBindings.find(
+      (binding) => binding.roleType === OUTLINE_NORMAL_ROLE_TYPE,
+    );
+    const textureRecords = buildTextureRecords(unit);
+    const { instanceDocument, contentPath, material } = emitUnitMaterial({
+      unit,
+      record,
+      master,
+      textureRecords,
+      styleType,
+      outlineNormalSlot: outlineBinding === undefined ? UNBOUND_VERTEX_AUX_SLOT : outlineBinding.slotIndex,
+    });
+    await writeProjectFile(
+      resolvedProjectOutDir,
+      contentPath,
+      canonicalJsonFile(instanceDocument),
+    );
+
+    const mesh = {
+      meshId: `mesh_${toContentSlug(unit.assetId)}_${unit.compileCacheKey.slice(0, ARTIFACT_KEY_LENGTH)}`,
+      glbPath: `${WORLD_CONTENT_DIRECTORY}/${meshArtifactPathFor(unit)}`,
+      collisionProxies: metadata.collisionProxies,
+      vertexSlotBindings: metadata.vertexSlotBindings,
+      isBackdrop: false,
+    };
+    unitEntries.set(unit.compileCacheKey, { unit, material, mesh });
+    meshes.push(mesh);
+    materials.push(material);
+    for (const texture of textureRecords) {
+      textures.push({
+        textureId: texture.textureId,
+        pngPath: texture.pngPath,
+        srgb: texture.srgb,
+        isNormalMap: texture.isNormalMap,
+      });
+    }
+  }
+
+  // ── Instances: one placement per scene entity, posed in the units the engine reads ──────────
+  const primaryByEntity = new Map();
+  for (const record of declarations) {
+    const entityId = record.entity.entityId;
+    const existing = primaryByEntity.get(entityId);
+    if (existing === undefined || record.declaration.slotIndex < existing.declaration.slotIndex) {
+      primaryByEntity.set(entityId, record);
+    }
+  }
+  const instances = [];
+  const instanceIds = new Set();
+  const orderedEntities = [...primaryByEntity.values()].sort((left, right) =>
+    compareText(left.entity.entityId, right.entity.entityId),
+  );
+  for (const record of orderedEntities) {
+    const entry = unitEntries.get(record.unit.compileCacheKey);
+    if (entry === undefined) {
+      throw new PgpBackendError(`entity "${record.entity.entityId}" has no exported material`, {
+        code: 'ENTITY_WITHOUT_MATERIAL',
+        details: { entityId: record.entity.entityId },
+      });
+    }
+    let instanceId = `inst_${toContentSlug(record.entity.entityId)}`;
+    if (instanceIds.has(instanceId)) {
+      let suffix = 2;
+      while (instanceIds.has(`${instanceId}_${suffix}`)) {
+        suffix += 1;
+      }
+      instanceId = `${instanceId}_${suffix}`;
+    }
+    instanceIds.add(instanceId);
+    const transform = record.entity.transform;
+    instances.push({
+      instanceId,
+      meshId: entry.mesh.meshId,
+      position: transform.translateMeters.map((component) => roundMetric(component, 6)),
+      // `ManifestParser.cpp` honours `rotationEuler` verbatim AS RADIANS, while Studio authors
+      // `rotateDegrees`: converting here is the difference between a rotated building and one that
+      // is 75 radians (i.e. ~12 full turns) away from where the author put it.
+      rotationEuler: transform.rotateDegrees.map((degrees) =>
+        roundMetric(degrees * DEGREES_TO_RADIANS, 6),
+      ),
+      scale: transform.scaleMeters.map((component) => roundMetric(component, 6)),
+      // Our compiled GLB publishes ONE material slot per file, so an instance binds exactly one
+      // material: listing a slot the file does not have would only exercise the engine's
+      // "fall back to the primary material" path.
+      materialIds: [entry.material.materialId],
+      castShadow: true,
+    });
+  }
+
+  // ── World-level records ─────────────────────────────────────────────────────────────────────
+  const worldBounds = buildWorldBounds(declaredScene);
+  for (const instance of instances) {
+    for (let axis = 0; axis < 3; axis += 1) {
+      worldBounds.min[axis] = Math.min(worldBounds.min[axis], instance.position[axis]);
+      worldBounds.max[axis] = Math.max(worldBounds.max[axis], instance.position[axis]);
+    }
+  }
+  const lights = buildWorldLights(declaredScene, worldBounds);
+  const playerStarts = buildWorldPlayerStarts(
+    declaredScene,
+    instances.map((instance) => instance.position),
+    worldBounds,
+  );
+  // The review poses are derived from the FINAL box and the FINAL start, after every instance has
+  // widened the box: a camera framed against the pre-instance box would cut off the outer geometry.
+  const benchmarkCameras = buildWorldBenchmarkCameras(worldBounds, playerStarts);
+
+  const worldName = toWorldName(declaredScene.sceneId);
+  const manifestPath = `${WORLD_MANIFEST_DIRECTORY}/${worldName}/${WORLD_MANIFEST_FILE_NAME}`;
+  const manifest = {
+    // The engine's own vocabulary, written exactly as `ManifestParser.cpp` reads it.
+    sourceEngine: WORLD_SOURCE_ENGINE,
+    worldName,
+    worldBoundsMin: worldBounds.min.map((component) => roundMetric(component, 4)),
+    worldBoundsMax: worldBounds.max.map((component) => roundMetric(component, 4)),
+    meshes: meshes.slice().sort((left, right) => compareText(left.meshId, right.meshId)),
+    textures: textures.slice().sort((left, right) => compareText(left.textureId, right.textureId)),
+    materials: materials.slice().sort((left, right) => compareText(left.materialId, right.materialId)),
+    instances,
+    lights,
+    playerStarts,
+    benchmarkCameras,
+  };
+  assertNoMachinePath(manifest, 'Maho world scene manifest');
+  await writeProjectFile(resolvedProjectOutDir, manifestPath, canonicalJsonFile(manifest));
+
+  return {
+    manifestPath,
+    worldName,
+    meshCount: manifest.meshes.length,
+    textureCount: manifest.textures.length,
+    materialCount: manifest.materials.length,
+    instanceCount: manifest.instances.length,
+    compiledUnitCount: compiled.compiledUnitCount,
+    cachedUnitCount: cachePartition.heldKeys.length,
+    masterMaterialCount: masters.size,
+    materialInstanceCount: manifest.materials.length,
+  };
+}
+
+/**
+ * PascalCase world name from a scene id (`scene_demo_world` -> `SceneDemoWorld`).
+ *
+ * It is a directory name under `Content/Worlds`, so it must be a plain identifier on every
+ * platform: the slug is the sanitised form, and the capitalisation only makes it readable.
+ */
+function toWorldName(sceneId) {
+  const slug = toContentSlug(sceneId);
+  if (slug.length === 0) {
+    throw new PgpBackendError('a world package needs a scene id that names a world', {
+      code: 'INVALID_WORLD_NAME',
+      details: { sceneId },
+    });
+  }
+  return slug
+    .split('_')
+    .map((segment) => `${segment.slice(0, 1).toUpperCase()}${segment.slice(1)}`)
+    .join('');
 }
 
 export const MAHO_ENGINE_BACKEND_ID = BACKEND_ID;
