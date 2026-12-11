@@ -1,0 +1,29 @@
+{
+  "name": "maho-studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Maho Studio - engine-agnostic programmable game pipeline (PGP) kernel, IR contracts, V-Cycle orchestration and pluggable engine backends.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "main": "src/operators/index.mjs",
+  "exports": {
+    ".": "./src/operators/index.mjs",
+    "./core/*": "./src/core/*",
+    "./operators/*": "./src/operators/*",
+    "./backends/*": "./src/backends/*"
+  },
+  "bin": {
+    "maho-studio": "src/cli.mjs"
+  },
+  "scripts": {
+    "start": "node src/cli.mjs run --backend=dryrun-reference",
+    "test": "node --test \"test/*.test.mjs\"",
+    "test:kernel": "node --test test/pgp_kernel_and_ir.test.mjs",
+    "test:vcycle": "node --test test/pgp_vcycle_and_operators.test.mjs",
+    "test:e2e": "node --test test/pgp_e2e_backends_and_cli.test.mjs",
+    "check": "node --check src/cli.mjs && node --check src/core/canonical.mjs && node --check src/core/ir_schemas.mjs && node --check src/core/operator_kernel.mjs && node --check src/core/vcycle_runner.mjs && node --check src/core/pipeline_runner.mjs && node --check src/operators/index.mjs && node --check src/operators/op_asset_decompose.mjs && node --check src/operators/op_stage1_blockout.mjs && node --check src/operators/op_stage2_sculpt_geometry.mjs && node --check src/operators/op_stage3a_calibrate_3c.mjs && node --check src/operators/op_stage3b_declare_materials.mjs && node --check src/operators/op_stage4_compile_dcc.mjs && node --check src/backends/backend_contract.mjs && node --check src/backends/dryrun_backend.mjs && node --check src/backends/maho_engine_backend.mjs && node --check test/pgp_kernel_and_ir.test.mjs && node --check test/pgp_vcycle_and_operators.test.mjs && node --check test/pgp_e2e_backends_and_cli.test.mjs"
+  }
+}

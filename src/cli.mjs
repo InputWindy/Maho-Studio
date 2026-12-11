@@ -1,0 +1,462 @@
+#!/usr/bin/env node
+/**
+ * Maho Studio - zero-dependency CLI.
+ *
+ * Commands:
+ *   operators [--json]                       list the frozen operator catalogue
+ *   skills    [--json]                       validate + list the nested skill contracts
+ *   backends  [--json]                       list registered engine backends
+ *   validate  --schema=<name> --file=<path>  validate one IR document
+ *   decompose [--file=<path>|--sample] [--json]
+ *   run       [--backend=<id>] [--max-depth=1..3] [--out-dir=<relative path>] [--json]
+ *
+ * Exit codes: 0 = success, 1 = validation/runtime failure, 2 = usage error.
+ */
+
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { isPlainObject } from './core/canonical.mjs';
+import {
+  ASSET_IR_SCHEMA,
+  ASSET_LIBRARY_SCHEMA,
+  ASSET_SOURCE_PACKAGE_SCHEMA,
+  BLOCKOUT_GUIDELINE_SCHEMA,
+  GAMEPLAY_CALIBRATION_SCHEMA,
+  GROUNDED_3C_SPEC_SCHEMA,
+  PIPELINE_RUN_REPORT_SCHEMA,
+  SCENE_HIERARCHY_IR_SCHEMA,
+  SKILLS_INDEX_SCHEMA,
+  getSchemaValidator,
+} from './core/ir_schemas.mjs';
+import { PGP_CORE_OPERATOR_IDS } from './core/operator_kernel.mjs';
+import { formatRunSummary, runPgpPipeline } from './core/pipeline_runner.mjs';
+import {
+  createSampleAssetSourcePackage,
+  createSampleBlockoutGuideline,
+  createStudioRuntime,
+  correlateSkillsIndex,
+} from './operators/index.mjs';
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+const SCHEMA_ALIASES = Object.freeze({
+  asset_ir: ASSET_IR_SCHEMA,
+  asset_library: ASSET_LIBRARY_SCHEMA,
+  asset_source_package: ASSET_SOURCE_PACKAGE_SCHEMA,
+  blockout_guideline: BLOCKOUT_GUIDELINE_SCHEMA,
+  scene_hierarchy_ir: SCENE_HIERARCHY_IR_SCHEMA,
+  grounded_3c_spec: GROUNDED_3C_SPEC_SCHEMA,
+  gameplay_calibration: GAMEPLAY_CALIBRATION_SCHEMA,
+  pipeline_run_report: PIPELINE_RUN_REPORT_SCHEMA,
+  skills_index: SKILLS_INDEX_SCHEMA,
+});
+
+const USAGE = `Maho Studio CLI - engine-agnostic programmable game pipeline
+
+Usage:
+  node src/cli.mjs <command> [options]
+
+Commands:
+  operators [--json]                          List the frozen operator catalogue
+  skills    [--json]                          Validate and list the nested skill contracts
+  backends  [--json]                          List registered engine backends
+  validate  --schema=<name> --file=<path>     Validate one IR document
+  decompose [--file=<path>|--sample] [--json] Decompose a source package into AssetIR
+  run       [--backend=<id>] [--max-depth=1..3] [--out-dir=<dir>] [--json]
+                                              Run the complete PGP
+
+Schema names for validate:
+  ${Object.keys(SCHEMA_ALIASES).join(', ')}
+
+Exit codes: 0 success, 1 validation/runtime failure, 2 usage error.
+`;
+
+class CliUsageError extends Error {}
+
+function parseArguments(argv) {
+  const flags = new Map();
+  const positionals = [];
+  for (const argument of argv) {
+    if (argument === '--') {
+      continue;
+    }
+    if (argument.startsWith('--')) {
+      const body = argument.slice(2);
+      const separator = body.indexOf('=');
+      if (separator === -1) {
+        flags.set(body, true);
+      } else {
+        flags.set(body.slice(0, separator), body.slice(separator + 1));
+      }
+      continue;
+    }
+    positionals.push(argument);
+  }
+  return { flags, positionals };
+}
+
+function flagValue(flags, name, fallback = null) {
+  if (!flags.has(name)) {
+    return fallback;
+  }
+  const value = flags.get(name);
+  if (value === true) {
+    return true;
+  }
+  return value;
+}
+
+function requireIntegerFlag(flags, name, fallback, min, max) {
+  const raw = flagValue(flags, name, null);
+  if (raw === null) {
+    return fallback;
+  }
+  const parsed = Number.parseInt(String(raw), 10);
+  if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
+    throw new CliUsageError(`--${name} must be an integer in [${min}, ${max}]`);
+  }
+  return parsed;
+}
+
+function printJson(payload) {
+  process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
+}
+
+async function readJsonFile(filePath, label) {
+  let text;
+  try {
+    text = await readFile(filePath, 'utf8');
+  } catch (error) {
+    throw new CliUsageError(`cannot read ${label} file: ${error.code ?? error.message}`);
+  }
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    throw new CliUsageError(`${label} file is not valid JSON: ${error.message}`);
+  }
+}
+
+function runtime() {
+  return createStudioRuntime();
+}
+
+/* ------------------------------------------------------------------------- */
+/* Commands                                                                   */
+/* ------------------------------------------------------------------------- */
+
+function commandOperators(flags) {
+  const studio = runtime();
+  const descriptors = studio.operatorRegistry.toDescriptorList();
+  const payload = {
+    schemaType: 'maho.pgp.operators_report/v1',
+    schemaVersion: 1,
+    operatorCount: descriptors.length,
+    operators: descriptors,
+  };
+  if (flags.has('json')) {
+    printJson(payload);
+    return 0;
+  }
+  process.stdout.write(`Maho Studio operators (${descriptors.length})\n`);
+  for (const descriptor of descriptors) {
+    process.stdout.write(
+      `  ${descriptor.stageOrdinal}  ${descriptor.operatorId}  [${descriptor.executorModeType}]\n      skill: ${descriptor.skillId}\n      ${descriptor.inputSchemaType} -> ${descriptor.outputSchemaType}\n`,
+    );
+  }
+  return 0;
+}
+
+async function commandSkills(flags) {
+  const studio = runtime();
+  const indexPath = path.join(REPO_ROOT, 'skills', 'index.json');
+  let skillsIndex;
+  try {
+    skillsIndex = await readJsonFile(indexPath, 'skills/index.json');
+  } catch (error) {
+    throw new CliUsageError(error.message);
+  }
+  const correlation = correlateSkillsIndex(skillsIndex, studio.operatorRegistry);
+  const errors = [...correlation.errors];
+  const fileChecks = [];
+  if (Array.isArray(skillsIndex.skills)) {
+    for (const entry of skillsIndex.skills) {
+      if (!isPlainObject(entry) || typeof entry.skillPath !== 'string') {
+        continue;
+      }
+      const relativePath = `skills/${entry.skillPath}`;
+      const check = {
+        skillId: entry.skillId,
+        skillPath: relativePath,
+        exists: false,
+        mentionsSkillId: false,
+        mentionsOperatorId: false,
+      };
+      try {
+        const content = await readFile(path.join(REPO_ROOT, ...relativePath.split('/')), 'utf8');
+        check.exists = true;
+        check.mentionsSkillId = content.includes(String(entry.skillId));
+        check.mentionsOperatorId = content.includes(String(entry.operatorId));
+      } catch {
+        check.exists = false;
+      }
+      if (!check.exists) {
+        errors.push({
+          path: `$.skills.${entry.skillId}`,
+          message: `SKILL.md is missing at ${relativePath}`,
+          code: 'SKILL_FILE_MISSING',
+        });
+      } else {
+        if (!check.mentionsSkillId) {
+          errors.push({
+            path: `$.skills.${entry.skillId}`,
+            message: 'SKILL.md must name its own skillId',
+            code: 'SKILL_FILE_ID_MISMATCH',
+          });
+        }
+        if (!check.mentionsOperatorId) {
+          errors.push({
+            path: `$.skills.${entry.skillId}`,
+            message: 'SKILL.md must name the operatorId it declares',
+            code: 'SKILL_FILE_OPERATOR_MISMATCH',
+          });
+        }
+      }
+      fileChecks.push(check);
+    }
+  }
+  const payload = {
+    schemaType: 'maho.pgp.skills_report/v1',
+    schemaVersion: 1,
+    ok: errors.length === 0,
+    skillCount: skillsIndex.skillCount,
+    skills: skillsIndex.skills,
+    fileChecks,
+    errors,
+  };
+  if (flags.has('json')) {
+    printJson(payload);
+    return errors.length === 0 ? 0 : 1;
+  }
+  process.stdout.write(`Maho Studio skills (${skillsIndex.skillCount})\n`);
+  for (const entry of skillsIndex.skills ?? []) {
+    process.stdout.write(`  ${entry.skillId} -> ${entry.operatorId}  ${entry.skillPath}\n`);
+  }
+  for (const error of errors) {
+    process.stdout.write(`  ERROR ${error.path}: ${error.message}\n`);
+  }
+  return errors.length === 0 ? 0 : 1;
+}
+
+function commandBackends(flags) {
+  const studio = runtime();
+  const backends = studio.backendRegistry.describeAll();
+  const payload = {
+    schemaType: 'maho.pgp.backends_report/v1',
+    schemaVersion: 1,
+    backendCount: backends.length,
+    backends,
+  };
+  if (flags.has('json')) {
+    printJson(payload);
+    return 0;
+  }
+  process.stdout.write(`Maho Studio backends (${backends.length})\n`);
+  for (const backend of backends) {
+    process.stdout.write(
+      `  ${backend.backendId}  (${backend.engineFamilyType})  protocol=${backend.protocolVersion}\n      ${backend.description}\n`,
+    );
+  }
+  return 0;
+}
+
+async function commandValidate(flags) {
+  const schemaAlias = flagValue(flags, 'schema', null);
+  const filePath = flagValue(flags, 'file', null);
+  if (typeof schemaAlias !== 'string' || schemaAlias.length === 0) {
+    throw new CliUsageError('validate requires --schema=<name>');
+  }
+  if (typeof filePath !== 'string' || filePath.length === 0) {
+    throw new CliUsageError('validate requires --file=<path>');
+  }
+  const schemaType = SCHEMA_ALIASES[schemaAlias];
+  if (!schemaType) {
+    throw new CliUsageError(
+      `unknown schema "${schemaAlias}"; expected one of ${Object.keys(SCHEMA_ALIASES).join(', ')}`,
+    );
+  }
+  const document = await readJsonFile(path.resolve(process.cwd(), filePath), 'IR');
+  const result = getSchemaValidator(schemaType)(document);
+  const payload = {
+    schemaType: 'maho.pgp.validation_report/v1',
+    schemaVersion: 1,
+    ok: result.ok,
+    validatedSchemaType: result.schemaType,
+    documentName: path.basename(filePath),
+    errorCount: result.errorCount,
+    errors: result.errors.slice(0, 50),
+  };
+  if (flags.has('json')) {
+    printJson(payload);
+  } else {
+    process.stdout.write(
+      `${result.ok ? 'OK' : 'FAIL'} ${payload.documentName} against ${result.schemaType} (${result.errorCount} error(s))\n`,
+    );
+    for (const error of payload.errors) {
+      process.stdout.write(`  ${error.path}: ${error.message} [${error.code}]\n`);
+    }
+  }
+  return result.ok ? 0 : 1;
+}
+
+async function commandDecompose(flags) {
+  const studio = runtime();
+  const filePath = flagValue(flags, 'file', null);
+  let sourcePackage;
+  if (flags.has('sample') || filePath === null) {
+    sourcePackage = createSampleAssetSourcePackage();
+  } else {
+    sourcePackage = await readJsonFile(path.resolve(process.cwd(), filePath), 'asset source package');
+  }
+  const result = await studio.kernel.invoke(PGP_CORE_OPERATOR_IDS.decomposeAsset, sourcePackage, {
+    params: {},
+  });
+  const payload = {
+    schemaType: 'maho.pgp.cli_decompose_output/v1',
+    schemaVersion: 1,
+    backendId: 'dryrun-reference',
+    assetLibrary: result.outputIR,
+    diagnostics: result.diagnostics,
+  };
+  if (flags.has('json')) {
+    printJson(payload);
+    return 0;
+  }
+  process.stdout.write(`Decomposed ${result.outputIR.assets.length} asset(s)\n`);
+  for (const asset of result.outputIR.assets) {
+    process.stdout.write(
+      `  ${asset.assetId}  ${asset.categoryType}  (${asset.initialBindings.constraintStrengthType})\n`,
+    );
+  }
+  return 0;
+}
+
+async function commandRun(flags) {
+  const studio = runtime();
+  const backendId = flagValue(flags, 'backend', 'dryrun-reference');
+  if (typeof backendId !== 'string') {
+    throw new CliUsageError('--backend must be a backendId string');
+  }
+  if (!studio.backendRegistry.has(backendId)) {
+    throw new CliUsageError(
+      `unknown backend "${backendId}"; registered backends: ${studio.backendRegistry.listIds().join(', ')}`,
+    );
+  }
+  const backend = studio.backendRegistry.get(backendId);
+  const maxDepth = requireIntegerFlag(flags, 'max-depth', 3, 1, 3);
+  const outDir = flagValue(flags, 'out-dir', null);
+  if (outDir !== null && typeof outDir !== 'string') {
+    throw new CliUsageError('--out-dir must be a relative POSIX path');
+  }
+
+  const result = await runPgpPipeline({
+    kernel: studio.kernel,
+    backend,
+    assetSourcePackage: createSampleAssetSourcePackage(),
+    blockoutGuideline: createSampleBlockoutGuideline(),
+    maxDepth,
+    outDir,
+    rootDir: process.cwd(),
+  });
+
+  const payload = {
+    schemaType: 'maho.pgp.cli_run_output/v1',
+    schemaVersion: 1,
+    backendId,
+    maxDepth,
+    report: result.report,
+    writtenArtifacts: result.writtenArtifacts ?? [],
+    lineageRecordCount: studio.lineageTree.size,
+    lineageHash: studio.lineageTree.hash(),
+  };
+  if (flags.has('json')) {
+    printJson(payload);
+    return 0;
+  }
+  process.stdout.write(`${formatRunSummary(result.report)}\n`);
+  if ((result.writtenArtifacts ?? []).length > 0) {
+    process.stdout.write(`artifacts:\n`);
+    for (const artifact of result.writtenArtifacts) {
+      process.stdout.write(`  ${artifact}\n`);
+    }
+  }
+  return 0;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Entry point                                                                */
+/* ------------------------------------------------------------------------- */
+
+async function main(argv) {
+  if (argv.length === 0) {
+    process.stdout.write(USAGE);
+    return 2;
+  }
+  const [command, ...rest] = argv;
+  if (command === '--help' || command === '-h' || command === 'help') {
+    process.stdout.write(USAGE);
+    return 0;
+  }
+  const { flags } = parseArguments(rest);
+
+  switch (command) {
+    case 'operators':
+      return commandOperators(flags);
+    case 'skills':
+      return commandSkills(flags);
+    case 'backends':
+      return commandBackends(flags);
+    case 'validate':
+      return commandValidate(flags);
+    case 'decompose':
+      return commandDecompose(flags);
+    case 'run':
+      return commandRun(flags);
+    default:
+      process.stderr.write(`unknown command "${command}"\n\n${USAGE}`);
+      return 2;
+  }
+}
+
+const wantsJson = process.argv.slice(2).includes('--json');
+
+main(process.argv.slice(2))
+  .then((exitCode) => {
+    process.exitCode = exitCode;
+  })
+  .catch((error) => {
+    if (error instanceof CliUsageError) {
+      process.stderr.write(`usage error: ${error.message}\n`);
+      process.exitCode = 2;
+      return;
+    }
+    const payload = {
+      ok: false,
+      error: {
+        name: error?.name ?? 'Error',
+        code: error?.code ?? 'PGP_CLI_ERROR',
+        message: error?.message ?? String(error),
+        details: error?.details ?? null,
+      },
+    };
+    if (wantsJson) {
+      process.stderr.write(`${JSON.stringify(payload, null, 2)}\n`);
+    } else {
+      process.stderr.write(`${error?.name ?? 'Error'}: ${error?.message ?? error}\n`);
+    }
+    if (isPlainObject(error?.details) && !wantsJson) {
+      process.stderr.write(`${JSON.stringify(error.details, null, 2)}\n`);
+    }
+    process.exitCode = 1;
+  });

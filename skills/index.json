@@ -1,0 +1,73 @@
+{
+  "schemaType": "maho.pgp.skills_index/v1",
+  "schemaVersion": 1,
+  "skillCount": 6,
+  "skills": [
+    {
+      "skillId": "pgp-asset-decompose",
+      "operatorId": "pgp.ingest.decompose_asset",
+      "operatorScopeType": "Ingest",
+      "skillPath": "pgp-asset-decompose/SKILL.md",
+      "inputSchemaType": "maho.pgp.asset_source_package/v1",
+      "outputSchemaType": "maho.pgp.asset_library/v1",
+      "executorModeType": "DeterministicCode",
+      "childSkillIds": [],
+      "summary": "Decompose an external finished asset package into canonical AssetIR: geometry, vertex streams, material slot declarations and constrained initial bindings."
+    },
+    {
+      "skillId": "pgp-stage1-blockout",
+      "operatorId": "pgp.stage1.blockout_synthesize",
+      "operatorScopeType": "Stage",
+      "skillPath": "pgp-stage1-blockout/SKILL.md",
+      "inputSchemaType": "maho.pgp.blockout_guideline/v1",
+      "outputSchemaType": "maho.pgp.scene_hierarchy_ir/v1",
+      "executorModeType": "DeterministicCode",
+      "childSkillIds": [],
+      "summary": "Synthesise a whitebox BlockoutScene with non-rigid biome partitions, neighbour topology, blend buffers and soft rough 3C traversal intent."
+    },
+    {
+      "skillId": "pgp-stage2-sculpt-geometry",
+      "operatorId": "pgp.stage2.sculpt_geometry_vcycle",
+      "operatorScopeType": "Stage",
+      "skillPath": "pgp-stage2-sculpt-geometry/SKILL.md",
+      "inputSchemaType": "maho.pgp.scene_hierarchy_ir/v1",
+      "outputSchemaType": "maho.pgp.scene_hierarchy_ir/v1",
+      "executorModeType": "DeterministicCode",
+      "childSkillIds": [],
+      "summary": "Sculpt the geometry-only world through a non-rigid V-Cycle: top-down biome, terrain and micro-area elaboration plus bottom-up geometry seam fusion."
+    },
+    {
+      "skillId": "pgp-stage3a-calibrate-3c",
+      "operatorId": "pgp.gameplay.calibrate_3c",
+      "operatorScopeType": "Gameplay",
+      "skillPath": "pgp-stage3a-calibrate-3c/SKILL.md",
+      "inputSchemaType": "maho.pgp.scene_hierarchy_ir/v1",
+      "outputSchemaType": "maho.pgp.gameplay_calibration/v1",
+      "executorModeType": "DeterministicCode",
+      "childSkillIds": [],
+      "summary": "Recalibrate and freeze the Grounded3CSpec against the frozen sculpted geometry scene and emit the gameplay logic plan."
+    },
+    {
+      "skillId": "pgp-stage3b-declare-materials",
+      "operatorId": "pgp.stage3.declare_material_vcycle",
+      "operatorScopeType": "Stage",
+      "skillPath": "pgp-stage3b-declare-materials/SKILL.md",
+      "inputSchemaType": "maho.pgp.scene_hierarchy_ir/v1",
+      "outputSchemaType": "maho.pgp.scene_hierarchy_ir/v1",
+      "executorModeType": "DeterministicCode",
+      "childSkillIds": [],
+      "summary": "Declare material archetypes, required vertex streams, texture inputs and constraint strengths through an artist-grade V-Cycle, then converge the L0 archetype budget."
+    },
+    {
+      "skillId": "pgp-stage4-compile-dcc",
+      "operatorId": "pgp.stage4.compile_dcc_lookdev",
+      "operatorScopeType": "Compile",
+      "skillPath": "pgp-stage4-compile-dcc/SKILL.md",
+      "inputSchemaType": "maho.pgp.scene_hierarchy_ir/v1",
+      "outputSchemaType": "maho.pgp.scene_hierarchy_ir/v1",
+      "executorModeType": "DeterministicCode",
+      "childSkillIds": [],
+      "summary": "Compile declared materials into DCC look-dev products with derived vertex stream completion plans, constraint-driven texture plans and content-hash compilation deduplication."
+    }
+  ]
+}
