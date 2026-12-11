@@ -96,6 +96,24 @@ export const SEMANTIC_SURFACE_TYPES = Object.freeze([
 
 export const UV_LAYOUT_TYPES = Object.freeze(['Tileable', 'UniqueBaked', 'TrimSheet', 'Triplanar']);
 
+/**
+ * Where a texture plan entry's value ends up.
+ *
+ * `File` - the bake writes a texture the project caches and the renderer samples.
+ * `InsideBake` - the channel is consumed while composing another one (a height field feeding the
+ * normal map, a curvature or AO mask arriving as vertex data), so there is no file to name.
+ */
+export const ARTIFACT_OUTPUT_TYPES = Object.freeze(['File', 'InsideBake']);
+
+/** Which published file role each texture input type produces. */
+export const TEXTURE_ROLE_BY_INPUT_TYPE = Object.freeze({
+  Albedo: 'albedo',
+  Normal: 'normal',
+  Orm: 'orm',
+  Emissive: 'emissive',
+  StylizedRamp: 'ramp',
+});
+
 export const TEXTURE_INPUT_TYPES = Object.freeze([
   'Albedo',
   'Normal',
@@ -1594,6 +1612,7 @@ function validateTextureCompilationPlan(check, path, plan) {
       !check.objectExact(entryPath, entry, [
         'textureInputType',
         'dccOperatorId',
+        'artifactOutputType',
         'outputPath',
         'sourceRef',
         'sourceUsageType',
@@ -1609,7 +1628,21 @@ function validateTextureCompilationPlan(check, path, plan) {
       pattern: /^dcc\.[a-z0-9_.]+$/,
       patternHint: 'dccOperatorId must match ^dcc\\.[a-z0-9_.]+$',
     });
-    check.relativePath(`${entryPath}.outputPath`, entry.outputPath);
+    check.enumValue(
+      `${entryPath}.artifactOutputType`,
+      entry.artifactOutputType,
+      ARTIFACT_OUTPUT_TYPES,
+      'artifact output type',
+    );
+    if (entry.artifactOutputType === 'File') {
+      check.relativePath(`${entryPath}.outputPath`, entry.outputPath);
+    } else if (entry.outputPath !== null) {
+      check.fail(
+        `${entryPath}.outputPath`,
+        'an input consumed inside the bake must not name an output file',
+        'INSIDE_BAKE_WITH_PATH',
+      );
+    }
     if (entry.sourceRef !== null) {
       check.relativePath(`${entryPath}.sourceRef`, entry.sourceRef);
     }
@@ -1652,7 +1685,8 @@ function validateCompiledLookDevRef(check, path, ref) {
     if (Array.isArray(ref.textureCompilationPlan)) {
       const planned = uniqueSorted(
         ref.textureCompilationPlan
-          .map((entry) => (isPlainObject(entry) ? entry.outputPath : null))
+          .filter((entry) => isPlainObject(entry) && entry.artifactOutputType === 'File')
+          .map((entry) => entry.outputPath)
           .filter((entry) => typeof entry === 'string'),
       );
       const declared = uniqueSorted(paths);

@@ -177,6 +177,18 @@ const compiled = await compileDeclaredSlot({
 （0 非有限数、0 退化面、面数预算、UV 利用率、PBR 物理安全窗、Ramp 单调性、法线可无损解码），
 而不是「和某个 DCC 一致」。
 
+## 编译请求契约（管线无状态，项目自持缓存）
+
+DCC 算子管线**不认识项目**，只回答编译请求；编译产物由**项目**缓存进自己的 `Content/`：
+
+- `describeCompileRequest(scene, assets)` —— 纯函数，只回答"会产出什么、key 是什么"，不编译、不落盘
+- `partitionByCache(described, isPresent)` —— 项目自查已有/缺失
+- `compileLookDevRequest(..., missKeys)` —— 只为缺失的 key 生产字节
+- 恒等式 `describe(R).key === compile(R).key` 由"共用同一 descriptor"保证，并被测试断言
+
+`compiledTexturePaths` 只含`真的会落盘`的文件；`Height` / `CurvatureMask` / `AoMask` 标为 `InsideBake`，不命名路径。
+
+---
 ## 插件扩展层（核心中立，格式特化）
 
 核心协议 `src/core/plugin_contract.mjs` 是**冻结的、厂商无关的**：它不认识任何引擎、格式或项目，

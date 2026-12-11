@@ -789,7 +789,18 @@ test('Op.4 derives vertex stream gaps, constraint-driven texture plans and cache
   const constraintTypes = new Set(declarations.map((declaration) => declaration.constraintStrengthType));
   assert.deepEqual([...constraintTypes].sort(), ['GuideStructure', 'IgnoreReference', 'LockDetail']);
   for (const ref of refs) {
-    assert.equal(ref.textureCompilationPlan.length, ref.compiledTexturePaths.length);
+    // Only the entries stamped `File` produce a cached texture; an input consumed inside the bake
+    // names no path at all, so the old "plan length equals cached path count" invariant is wrong.
+    const fileEntries = ref.textureCompilationPlan.filter((entry) => entry.artifactOutputType === 'File');
+    assert.equal(fileEntries.length, ref.compiledTexturePaths.length);
+    for (const entry of ref.textureCompilationPlan) {
+      if (entry.artifactOutputType === 'InsideBake') {
+        assert.equal(entry.outputPath, null, 'a channel consumed inside the bake must not name a file');
+      } else {
+        assert.equal(typeof entry.outputPath, 'string');
+        assert.equal(ref.compiledTexturePaths.includes(entry.outputPath), true);
+      }
+    }
     for (const entry of ref.textureCompilationPlan) {
       assert.equal(entry.constraintStrengthType, ref.constraintStrengthType);
       if (ref.constraintStrengthType === 'IgnoreReference') {
@@ -801,7 +812,10 @@ test('Op.4 derives vertex stream gaps, constraint-driven texture plans and cache
         assert.equal(entry.sourceUsageType, 'FullTransfer');
       }
     }
-    const planPaths = ref.textureCompilationPlan.map((entry) => entry.outputPath).sort();
+    const planPaths = ref.textureCompilationPlan
+      .filter((entry) => entry.artifactOutputType === 'File')
+      .map((entry) => entry.outputPath)
+      .sort();
     assert.deepEqual([...ref.compiledTexturePaths].sort(), planPaths);
   }
 });

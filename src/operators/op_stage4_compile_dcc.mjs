@@ -33,12 +33,16 @@ import {
 import {
   PGP_SCHEMA_VERSION,
   SCENE_HIERARCHY_IR_SCHEMA,
+  TEXTURE_ROLE_BY_INPUT_TYPE,
   sortTextureInputTypes,
   sortVertexStreamTypes,
 } from '../core/ir_schemas.mjs';
 import { PGP_CORE_OPERATOR_IDS } from '../core/operator_kernel.mjs';
 
 export const OPERATOR_ID = PGP_CORE_OPERATOR_IDS.stage4CompileDcc;
+
+/** Schema identifier of a described compile request. */
+export const COMPILE_REQUEST_SCHEMA = 'maho.pgp.compile_request/v1';
 
 const VERTEX_STREAM_COMPILERS = Object.freeze({
   Position: {
@@ -149,7 +153,7 @@ function toSlug(text) {
     .replace(/^_+|_+$/g, '');
 }
 
-function deriveVertexStreamCompletionPlan(entity, declaration, asset) {
+export function deriveVertexStreamCompletionPlan(entity, declaration, asset) {
   const presentStreamTypes = sortVertexStreamTypes(entity.vertexStreamPlan.presentStreamTypes);
   const requiredStreamTypes = sortVertexStreamTypes(declaration.requiredVertexStreamTypes);
   const present = new Set(presentStreamTypes);
@@ -204,28 +208,36 @@ function sourceRefForTexture(asset, declaration, textureInputType) {
   return asset.initialBindings.textures[slotKey] ?? null;
 }
 
-function deriveTextureCompilationPlan(asset, declaration, compileCacheKey) {
+export function deriveTextureCompilationPlan(asset, declaration, compileCacheKey) {
   const compiler = TEXTURE_COMPILERS[declaration.constraintStrengthType];
   const archetypeSlug = toSlug(declaration.materialArchetypeId);
-  return sortTextureInputTypes(declaration.requiredTextureInputTypes).map((textureInputType) => ({
-    textureInputType,
-    dccOperatorId: dccOperatorIdForTexture(
-      declaration.constraintStrengthType,
+  return sortTextureInputTypes(declaration.requiredTextureInputTypes).map((textureInputType) => {
+    // An input is either a file the bake writes, or a channel it consumes while composing one. Naming
+    // a `.png` for the second class would make a caller wait for a file nobody will ever write.
+    const producesFile = Object.hasOwn(TEXTURE_ROLE_BY_INPUT_TYPE, textureInputType);
+    return {
       textureInputType,
-      declaration.uvLayoutType,
-    ),
-    outputPath: `textures/compiled/${archetypeSlug}/${toSlug(textureInputType)}_${compileCacheKey.slice(0, 12)}.png`,
-    sourceRef: sourceRefForTexture(asset, declaration, textureInputType),
-    sourceUsageType: compiler.sourceUsageType,
-    constraintStrengthType: declaration.constraintStrengthType,
-  }));
+      dccOperatorId: dccOperatorIdForTexture(
+        declaration.constraintStrengthType,
+        textureInputType,
+        declaration.uvLayoutType,
+      ),
+      artifactOutputType: producesFile ? 'File' : 'InsideBake',
+      outputPath: producesFile
+        ? `textures/compiled/${archetypeSlug}/${toSlug(textureInputType)}_${compileCacheKey.slice(0, 12)}.png`
+        : null,
+      sourceRef: sourceRefForTexture(asset, declaration, textureInputType),
+      sourceUsageType: compiler.sourceUsageType,
+      constraintStrengthType: declaration.constraintStrengthType,
+    };
+  });
 }
 
 /**
  * Semantic compilation descriptor. Entity identity, region identity and time are
  * deliberately excluded so that identical material work compiles exactly once.
  */
-function buildCompileDescriptor({ asset, entity, declaration, styleType, vertexStreamPlan }) {
+export function buildCompileDescriptor({ asset, entity, declaration, styleType, vertexStreamPlan, bakeResolution, bakeSeed }) {
   const includeSourceTextures =
     declaration.constraintStrengthType === 'LockDetail' ||
     declaration.constraintStrengthType === 'GuideStructure';
@@ -242,10 +254,144 @@ function buildCompileDescriptor({ asset, entity, declaration, styleType, vertexS
     parameterScalars: declaration.materialParameters.scalars,
     parameterVectors: declaration.materialParameters.vectors,
     sourceTriangleCount: asset.geometry.triangleCount,
+    // The bake knobs decide the pixels, so they belong in the key: two requests that differ only in
+    // resolution must not share a cache entry, or the first one to run silently defines the other.
+    bakeResolution,
+    bakeSeed,
     sourceTextureSetHash: includeSourceTextures
       ? sha256Hex(canonicalStringify(asset.initialBindings.textures))
       : null,
   };
+}
+
+
+/** Default bake knobs. They are part of the compile key, so they cannot be changed silently. */
+export const DEFAULT_BAKE_RESOLUTION = 512;
+export const DEFAULT_BAKE_SEED = 0;
+
+/** `true` when `value` is one of the resolutions the deterministic bakers accept. */
+function isSupportedBakeResolution(value) {
+  return value === 256 || value === 512 || value === 1024;
+}
+
+function bakeResolutionFor(params) {
+  const value = params?.bakeResolution;
+  return isSupportedBakeResolution(value) ? value : DEFAULT_BAKE_RESOLUTION;
+}
+
+function bakeSeedFor(params) {
+  const value = params?.bakeSeed;
+  return Number.isInteger(value) && value >= 0 ? value : DEFAULT_BAKE_SEED;
+}
+
+/**
+ * Describe a look-dev compile request WITHOUT compiling anything.
+ *
+ * This is the half of the contract a project needs in order to own its own cache: it answers "what
+ * would you produce, and under which key" as a pure function of the request, so a caller can decide
+ * what it already holds before spending a single cycle. It shares `buildCompileDescriptor` with
+ * `executor`, which is what makes `describe(R).key === executor(R).key` true by construction rather
+ * than by agreement.
+ *
+ * Artifact paths are relative to the PROJECT's content root, never to this repository: the pipeline
+ * produces bytes, the project decides where they live.
+ *
+ * @param {{ declaredScene: object, assets: object[], bakeResolution?: number, bakeSeed?: number }} request
+ * @returns {{
+ *   schemaType: string,
+ *   schemaVersion: number,
+ *   bakeResolution: number,
+ *   bakeSeed: number,
+ *   units: object[],
+ *   contentHash: string,
+ * }}
+ */
+export function describeCompileRequest(request) {
+  const { declaredScene, assets } = request ?? {};
+  if (!isPlainObject(declaredScene) || declaredScene.schemaType !== SCENE_HIERARCHY_IR_SCHEMA) {
+    throw new PgpError(`describeCompileRequest requires a ${SCENE_HIERARCHY_IR_SCHEMA} scene`, {
+      code: 'INVALID_INPUT_SCHEMA',
+    });
+  }
+  if (declaredScene.stageType !== 'DeclaredMaterialScene') {
+    throw new PgpError(
+      `describeCompileRequest requires a DeclaredMaterialScene, received "${declaredScene.stageType}"`,
+      { code: 'INVALID_INPUT_STAGE' },
+    );
+  }
+  if (!Array.isArray(assets) || assets.length === 0) {
+    throw new PgpError('describeCompileRequest requires the AssetIR library in `assets`', {
+      code: 'ASSET_LIBRARY_REQUIRED',
+    });
+  }
+  const bakeResolution = isSupportedBakeResolution(request.bakeResolution)
+    ? request.bakeResolution
+    : DEFAULT_BAKE_RESOLUTION;
+  const bakeSeed = Number.isInteger(request.bakeSeed) && request.bakeSeed >= 0
+    ? request.bakeSeed
+    : DEFAULT_BAKE_SEED;
+  const assetsById = new Map(assets.map((asset) => [asset.assetId, asset]));
+  const styleType = declaredScene.styleType;
+
+  const unitsByKey = new Map();
+  for (const region of declaredScene.regions) {
+    const entitiesById = new Map(region.geometryEntities.map((entity) => [entity.entityId, entity]));
+    for (const declaration of region.materialDeclarations) {
+      const entity = entitiesById.get(declaration.entityId);
+      if (!entity) {
+        continue;
+      }
+      const asset = assetsById.get(entity.assetId);
+      if (!asset) {
+        continue;
+      }
+      const vertexStreamPlan = deriveVertexStreamCompletionPlan(entity, declaration, asset);
+      const descriptor = buildCompileDescriptor({
+        asset,
+        entity,
+        declaration,
+        styleType,
+        vertexStreamPlan,
+        bakeResolution,
+        bakeSeed,
+      });
+      const compileCacheKey = contentHash(descriptor);
+      if (unitsByKey.has(compileCacheKey)) {
+        continue;
+      }
+      const texturePlan = deriveTextureCompilationPlan(asset, declaration, compileCacheKey);
+      const fileEntries = texturePlan.filter((entry) => entry.artifactOutputType === 'File');
+      const internallEntries = texturePlan.filter((entry) => entry.artifactOutputType === 'InsideBake');
+      unitsByKey.set(compileCacheKey, {
+        compileCacheKey,
+        materialArchetypeId: declaration.materialArchetypeId,
+        semanticSurfaceType: declaration.semanticSurfaceType,
+        constraintStrengthType: declaration.constraintStrengthType,
+        assetId: asset.assetId,
+        entityId: entity.entityId,
+        declarationId: declaration.declarationId,
+        vertexStreamCompletionPlan: vertexStreamPlan,
+        textureCompilationPlan: texturePlan,
+        // Only what will really exist on disk, so a cache check is an equality test and not a guess.
+        artifactPaths: fileEntries.map((entry) => entry.outputPath).sort(),
+        internallySatisfiedTextureInputTypes: internallEntries
+          .map((entry) => entry.textureInputType)
+          .sort(),
+      });
+    }
+  }
+
+  const units = [...unitsByKey.values()].sort((left, right) =>
+    left.compileCacheKey < right.compileCacheKey ? -1 : 1,
+  );
+  const described = {
+    schemaType: COMPILE_REQUEST_SCHEMA,
+    schemaVersion: 1,
+    bakeResolution,
+    bakeSeed,
+    units,
+  };
+  return { ...described, contentHash: contentHash(described) };
 }
 
 export async function executor({ inputIR, params, context }) {
@@ -312,6 +458,8 @@ export async function executor({ inputIR, params, context }) {
         declaration,
         styleType,
         vertexStreamPlan,
+        bakeResolution: bakeResolutionFor(params),
+        bakeSeed: bakeSeedFor(params),
       });
       const compileCacheKey = contentHash(descriptor);
 
@@ -324,7 +472,12 @@ export async function executor({ inputIR, params, context }) {
           materialInstanceId: `mi_${compileCacheKey.slice(0, 16)}`,
           vertexStreamCompletionPlan: vertexStreamPlan,
           textureCompilationPlan,
-          compiledTexturePaths: uniqueSorted(textureCompilationPlan.map((entry) => entry.outputPath)),
+          // Only files that will really be written; an InsideBake channel has no path to cache.
+    compiledTexturePaths: uniqueSorted(
+      textureCompilationPlan
+        .filter((entry) => entry.artifactOutputType === 'File')
+        .map((entry) => entry.outputPath),
+    ),
         };
         artifactCache.set(compileCacheKey, artifact);
       }

@@ -520,14 +520,22 @@ export async function compileDeclaredSlot(input) {
 /**
  * Load a real `.glb` into a `DccAssetState` so the operator chain can run on it.
  *
- * @param {{ glbPath: string, assetId: string, assetName?: string }} input
+ * The codec underneath takes `glbBufferOrPath`; this entry point accepts either `glbPath` or that
+ * name, because the two spellings grew apart and a caller that used the documented one would silently
+ * hit the codec's own guard instead of a useful error.
+ *
+ * @param {{ glbPath?: string, glbBufferOrPath?: string | Buffer, assetId?: string, assetName?: string }} input
  * @returns {object} a `DccAssetState`
  */
 export function loadAssetStateFromGlb(input) {
-  if (!input || typeof input.glbPath !== 'string' || input.glbPath.length === 0) {
-    throw new DccParameterError('loadAssetStateFromGlb requires a `glbPath`');
+  const source = input?.glbBufferOrPath ?? input?.glbPath;
+  if (typeof source !== 'string' && !Buffer.isBuffer(source)) {
+    throw new DccParameterError('loadAssetStateFromGlb requires a `glbPath` or `glbBufferOrPath`');
   }
-  return createDccAssetStateFromGlb(input);
+  if (typeof source === 'string' && source.length === 0) {
+    throw new DccParameterError('loadAssetStateFromGlb requires a non-empty `glbPath`');
+  }
+  return createDccAssetStateFromGlb({ ...input, glbBufferOrPath: source });
 }
 
 /**

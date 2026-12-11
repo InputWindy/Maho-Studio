@@ -292,6 +292,29 @@ plugins/<id>/  ── resolveIngestSource ──►  maho.pgp.asset_source_packa
 
 ---
 
+### 3.4 编译请求契约（管线不感知项目，项目自持缓存）
+
+**定位**：DCC 算子管线是**无状态的生产者**。它不认识项目、不存缓存、不记历史；缓存属于项目，因为编译产物本来就要随项目版本一起发布。对项目而言，它是一个「有求必应」的黑盒。
+
+`	ext
+项目                                            DCC 管线
+──────────────────────────────────────────      ──────────────────────────────────
+describeCompileRequest(scene, assets)  ───────► 纯函数：每个编译单元的 key + 产物路径
+                                                （不编译、不落盘、无副作用）
+partitionByCache(described, isPresent)          ── 项目自查 Content/ 已有哪些单元
+compileLookDevRequest(..., missKeys)   ───────► 只为 missKeys 生产字节（无写盘）
+项目把字节写进自己的 Content/<artifactPath>      ── 项目持有产物
+`
+
+**三条不可让步的性质**：
+
+1. **describe(R).key === compile(R).key** —— 二者共用同一个 descriptor 实现，所以是构造保证，不是约定；测试当作恒等式断言。
+2. **烘焙旋钮进 key** —— akeResolution / akeSeed 是编译输入，不同分辨率必须是不同 key，否则先跑的那次会静默定义另一次。
+3. **rtifactOutputType 区分「文件」与「烘焙内部」** —— `File` 才产生可缓存文件；`InsideBake`（Height / CurvatureMask / AoMask）在合成 Albedo / Normal / ORM 时被消费，**不命名任何路径**。compiledTexturePaths 只含 `File` 条目，因此「计划长度 = 缓存文件数」这个旧等式已废弃。
+
+**为什么字节不放进 IR**：IR 是会被哈希与比较的 JSON；把 PNG 字节塞进去会让运行报告不可序列化、内容哈希失去意义。所以产出字节的一半以独立函数存在于算子旁边，而不是算子内部。
+
+---
 ## 4. 独立仓库目标结构（`MahoStudio/`）
 
 ```text

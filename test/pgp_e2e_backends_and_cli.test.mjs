@@ -614,6 +614,7 @@ test('the exact delivery inventory exists', () => {
     'src/support/glb_probe.mjs',
     'src/support/ue_export_manifest.mjs',
     'src/support/ue_name_taxonomy.mjs',
+    'src/executors/lookdev_compiler.mjs',
     'skills/index.json',
     'test/pgp_kernel_and_ir.test.mjs',
     'test/pgp_vcycle_and_operators.test.mjs',
@@ -626,6 +627,7 @@ test('the exact delivery inventory exists', () => {
     'test/plugin_asset_library_publish.test.mjs',
     'test/plugin_ue_bundle.test.mjs',
     'test/fixtures/mock_ue_bundle.mjs',
+    'test/lookdev_compile_contract.test.mjs',
   ];
   for (const relativePath of expected) {
     const absolutePath = path.join(REPO_ROOT, ...relativePath.split('/'));
