@@ -43,7 +43,7 @@ const { assetSourcePackage, diagnostics } = await registry.resolveIngestSource({
 });
 ```
 
-Options accepted by the hook: `manifestPath`, `packageId`, `frontAxisTypeOverride`,
+Options accepted by the hook: `manifestPath`, `packageId`, `sourceType`, `frontAxisTypeOverride`,
 `pivotTypeOverride`, `categoryTypeOverrides`, `treatColor0AsSemanticMasks`.
 
 ## What it will not do

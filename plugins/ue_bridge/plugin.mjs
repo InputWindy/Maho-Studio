@@ -34,12 +34,13 @@ export default function createUeBridgePlugin({ manifest }) {
           rootDirectory: request.rootDirectory,
           manifestPath: request.manifestPath ?? null,
           packageId: request.packageId ?? null,
+          sourceType: request.sourceType ?? null,
           frontAxisTypeOverride: request.frontAxisTypeOverride ?? null,
           pivotTypeOverride: request.pivotTypeOverride ?? null,
           categoryTypeOverrides: request.categoryTypeOverrides ?? null,
           treatColor0AsSemanticMasks: request.treatColor0AsSemanticMasks === true,
         });
-        return { assetSourcePackage, diagnostics };
+        return { assetSourcePackage, diagnostics, payloadRootDirectory: request.rootDirectory };
       },
     },
   });

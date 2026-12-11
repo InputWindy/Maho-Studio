@@ -373,6 +373,7 @@ async function commandDecompose(flags) {
       ingestSourceType,
       rootDirectory: path.resolve(process.cwd(), ingestRoot),
       manifestPath: flagValue(flags, 'ingest-manifest', null),
+      sourceType: flagValue(flags, 'source-type', null),
     });
     sourcePackage = resolved.assetSourcePackage;
     ingestReport = {
@@ -444,6 +445,7 @@ async function commandPublish(flags) {
   let items = null;
   let assetSourcePackage = null;
   let ingestPackageHash = null;
+  let resolvedPayloadRootForPublish = null;
   if (viaIngest) {
     // The ingest seam runs first: a package that its own plugin will not produce, or that the frozen
     // schema rejects, must fail before a single byte reaches the destination library.
@@ -451,9 +453,13 @@ async function commandPublish(flags) {
       ingestSourceType,
       rootDirectory: resolvedPayloadRoot,
       manifestPath: flagValue(flags, 'ingest-manifest', null),
+      sourceType: flagValue(flags, 'source-type', null),
     });
     assetSourcePackage = resolved.assetSourcePackage;
     ingestPackageHash = resolved.packageHash;
+    // A package's paths are relative, and the plugin that produced them knows what they resolve
+    // against: an adapter that converts first reports the tree it wrote, not the input it read.
+    resolvedPayloadRootForPublish = resolved.payloadRootDirectory ?? resolvedPayloadRoot;
   } else {
     const document = await readJsonFile(path.resolve(process.cwd(), inputPath), 'publish request');
     items = Array.isArray(document) ? document : document?.items;
@@ -467,7 +473,7 @@ async function commandPublish(flags) {
     rootDirectory: path.resolve(process.cwd(), library),
     items: items ?? undefined,
     assetSourcePackage: assetSourcePackage ?? undefined,
-    payloadRootDirectory: resolvedPayloadRoot ?? undefined,
+    payloadRootDirectory: resolvedPayloadRootForPublish ?? undefined,
     overwritePolicyType: overwrite,
     dryRun: flags.has('dry-run'),
     kitId: flagValue(flags, 'kit-id', null),

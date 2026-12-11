@@ -1,5 +1,5 @@
 /**
- * Maho Studio - UE bridge ingest plugin: naming heuristics.
+ * Maho Studio - bridge export name heuristics (shared by every export reader).
  *
  * WHY A SEPARATE MODULE
  *   Classification from a bare name is a heuristic, and heuristics rot silently when they are

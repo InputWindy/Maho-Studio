@@ -1,0 +1,17 @@
+{
+  "schemaType": "maho.pgp.plugin_manifest/v1",
+  "schemaVersion": 1,
+  "pluginContractVersion": 1,
+  "pluginId": "ue-bundle",
+  "displayName": "Engine bundle ingest adapter (conversion built in)",
+  "pluginFamilyType": "IngestSourceAdapter",
+  "entryModule": "plugin.mjs",
+  "capabilities": {
+    "ingestSourceTypes": ["UeBundleExport"],
+    "publishTargetTypes": [],
+    "emittedSchemaTypes": ["maho.pgp.asset_source_package/v1"],
+    "requiresHostApplication": false,
+    "hostApplicationNote": "Converts an already-written bundle with pure Node: no editor, no host process, no application on the machine. The bundle itself is produced upstream by an editor-side export that runs once, outside this pipeline.",
+    "isolationNote": "May only read a bundle and write the export tree it derives from it; it may not reach back into the bundle, launch an external application, or emit a package whose paths it cannot resolve."
+  }
+}

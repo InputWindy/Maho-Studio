@@ -584,10 +584,22 @@ export class PluginRegistry {
       );
     }
 
+    // A package's paths are relative, so the publisher needs to know the directory they resolve
+    // against. The plugin that produced the package is the only party that knows it - an adapter that
+    // converts a bundle resolves paths against the tree it just wrote, not against its input.
+    const payloadRootDirectory = produced.payloadRootDirectory ?? null;
+    if (payloadRootDirectory !== null && typeof payloadRootDirectory !== 'string') {
+      throw new PgpPluginError(
+        `plugin "${pluginId}" reported a payloadRootDirectory that is not a string`,
+        { code: 'INVALID_PLUGIN_OUTPUT', details: { pluginId } },
+      );
+    }
+
     return {
       assetSourcePackage,
       packageHash: contentHash(assetSourcePackage),
       pluginId,
+      payloadRootDirectory,
       diagnostics: isPlainObject(produced.diagnostics) ? produced.diagnostics : {},
     };
   }

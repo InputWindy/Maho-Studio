@@ -95,14 +95,6 @@ function toPosixPath(value) {
   return String(value).replace(/\\/g, '/');
 }
 
-function slug(value, fallback) {
-  const token = String(value ?? '')
-    .normalize('NFKD')
-    .replace(/[^A-Za-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .toLowerCase();
-  return token.length > 0 ? token : fallback;
-}
 
 function round6(value) {
   const factor = 1e6;
@@ -557,10 +549,11 @@ function prepareItem({ item, index, rootDirectory, scratchDirectory, usedAssetId
         continue;
       }
       const sha256 = createHash('sha256').update(bytes).digest('hex');
-      const relativePath = `${SHARED_TEXTURE_DIRECTORY}/${sha256.slice(0, 12)}_${slug(
-        `${assetName}_${slotName}_${role}`,
-        role,
-      )}.png`;
+      // The pool is named by content alone. A `<hash>_<name>` scheme reads friendlier but dedups by
+      // (content, name) rather than by content, so the same pixels referenced under two material names
+      // land twice - which is exactly what a content-addressed pool exists to prevent. The name is
+      // recoverable from the passport's role mapping; the second copy of the bytes is not free.
+      const relativePath = `${SHARED_TEXTURE_DIRECTORY}/${sha256.slice(0, 12)}.png`;
       textures[role] = relativePath;
       if (!textureRoles.has(relativePath)) {
         textureRoles.set(relativePath, { sha256, bytes });

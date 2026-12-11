@@ -276,6 +276,7 @@ plugins/<id>/  ── resolveIngestSource ──►  maho.pgp.asset_source_packa
 | 插件 | `ingestSourceType` | 输入 | 引擎依赖 |
 |---|---|---|---|
 | `plugins/ue_bridge/` | `UeBridgeExport` | 引擎已导出的目录（`Content/Worlds/<World>/world_scene_manifest.json` + `.glb` + `.png`） | 无（编辑器只属于上游一次性导出） |
+| `plugins/ue_bundle/` | `UeBundleExport` | 引擎导出 Bundle（多文档 + 二进制载荷），**内置转换器**转成 Maho 空间导出树 | 无（转换纯 Node，宿主程序启动器刻意不 vendored） |
 | `plugins/asset_library/` | `AssetLibraryCatalog` | 资产库目录（`Catalog/catalog_index.json` + `Library/**/asset.mspec.json` + 网格） | **无渲染器、无缩略图、无引擎** |
 
 `ue_bridge` 的诚实性约束见其 `README.md`：几何事实（面数、顶点流）**从 GLB 容器实测**，无法实测

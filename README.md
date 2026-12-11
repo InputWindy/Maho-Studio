@@ -211,9 +211,10 @@ node src/cli.mjs decompose --ingest-source=UeBridgeExport --ingest-root=<export-
 | 插件 | 声明 | 职责 |
 |---|---|---|
 | [`plugins/ue_bridge/`](plugins/ue_bridge/README.md)（`ue-bridge`） | ingest `UeBridgeExport` | 纯 Node 读取**已导出**的引擎目录，**不启动也不链接任何引擎编辑器** |
+| [`plugins/ue_bundle/`](plugins/ue_bundle/README.md)（`ue-bundle`） | ingest `UeBundleExport` | **内置转换器**：吃引擎导出的多文档 Bundle，转成 Maho 空间的导出树再入库；**不启动任何宿主程序** |
 | [`plugins/asset_library/`](plugins/asset_library/README.md)（`asset-library`） | ingest + publish `AssetLibraryCatalog` | 读资产库目录，也**发布**进资产库目录；**无渲染器、无缩略图、无引擎** |
 
-两者的几何事实（面数、顶点流）都**从 GLB 容器实测**，无法实测的网格**带结构化诊断丢弃**，v1
+三者的几何事实（面数、顶点流、包围盒）都**从 GLB 容器实测**，无法实测的网格**带结构化诊断丢弃**，v1
 schema 承载不了的 per-slot 参数**显式上报为不可表示**而不是塞进私有字段。
 
 资产库插件是**重建**而非搬运：原工具链为了拍缩略图而无头启动引擎、抓帧、审计像素，那 2,700 行
@@ -252,7 +253,7 @@ backends  [--json]                          列出已注册引擎后端
 plugins   [--json]                          列出已装载插件与其声明的 ingest 源类型
 validate  --schema=<name> --file=<path>     校验单份 IR
 decompose [--file=<path>|--sample] [--json] 拆解资产包为 AssetIR
-decompose --ingest-source=<Type> --ingest-root=<dir> [--json]
+decompose --ingest-source=<Type> --ingest-root=<dir> [--source-type=<Type>] [--json]
                                             先经插件解析外部导出，再拆解
 publish   --target=<Type> --library=<dir> --input=<json> [--overwrite=Reject|Replace] [--dry-run] [--json]
 publish   --target=<Type> --library=<dir> --ingest-source=<Type> --ingest-root=<dir> [同左]
@@ -295,7 +296,7 @@ npm test
 D1 覆盖算子 IR、后端路由、顶点流、形状变形、QEM 减面、展 UV 与 GLB 往返；D2 覆盖程序化 PBR、
 1D/2D Ramp、平滑描边法线与物理审计；D3 覆盖能力分级、计划到算子的绑定完整性、真实执行与逐字节确定性。
 
-插件另有 3 套专项测试（`test/plugin_*.test.mjs`，54 例）：核心协议封闭性、manifest 拒收、源类型与
+插件另有 4 套专项测试（`test/plugin_*.test.mjs`，64 例）：核心协议封闭性、manifest 拒收、源类型与
 发布目标的唯一性、冻结注册表、声明能力必须有对应钩子、插件产出的 schema 验收；在一份**真实生成的
 导出目录**与一份**真实生成的库目录**（真 GLB + 真 PNG + 旧版护照）上跑通「插件 → asset_source_package
 → Op.0 → AssetIR」全链路与逐字节复现；以及发布器「写 → 读回 → 再拆解」的闭环、贴图内容去重、
