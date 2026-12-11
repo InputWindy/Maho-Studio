@@ -1,0 +1,16 @@
+{
+  "schemaType": "maho.pgp.plugin_manifest/v1",
+  "schemaVersion": 1,
+  "pluginContractVersion": 1,
+  "pluginId": "asset-library",
+  "displayName": "Asset library catalog ingest adapter",
+  "pluginFamilyType": "IngestSourceAdapter",
+  "entryModule": "plugin.mjs",
+  "capabilities": {
+    "ingestSourceTypes": ["AssetLibraryCatalog"],
+    "emittedSchemaTypes": ["maho.pgp.asset_source_package/v1"],
+    "requiresHostApplication": false,
+    "hostApplicationNote": "Reads a library directory with pure Node: a catalog index, one passport per entry, and the shipped meshes. It needs no renderer, no game engine and no viewer; previews are a browser concern, not a library one.",
+    "isolationNote": "May only read the library tree and emit an asset source package: it may not write into the library, rename an entry, or claim a preview or a geometry count it has not verified."
+  }
+}

@@ -239,6 +239,56 @@
 - `DryRunReferenceBackend`（零外部依赖的通用参考后端，用于端到端协议自检与离线测试）；
 - `MahoEngineBackend`（面向 Maho Engine 的适配翻译层：将中立 IR 投影为 Maho 的 `world_scene_manifest` / `FMaterialAsset` / `FMaterialInstanceAsset` / `MASP/1` 会话契约，且通过配置注入外部路径，**源码零硬编码本机路径、零强制耦合 Maho 源码树**）。
 
+### 3.3 插件扩展层（`src/core/plugin_contract.mjs` + `plugins/`）
+
+**定位**：管线核心是中立的固化协议，任何**与具体工具格式相关**的能力一律作为插件挂在核心之上。核心层不出现任何厂商/格式/项目名称，这一点由自动化测试强制（核心源码不得包含其插件的厂商字符串）。
+
+冻结协议由核心持有：
+
+| 概念 | 契约 |
+|---|---|
+| `PLUGIN_MANIFEST_SCHEMA` | `maho.pgp.plugin_manifest/v1`，字段封闭（`pluginId` / `pluginFamilyType` / `entryModule` / `capabilities`） |
+| `PLUGIN_FAMILY_TYPES` | `IngestSourceAdapter` \| `OperatorBackend` \| `EngineBackend`（**封闭集**，新增一族是核决定，不是插件决定） |
+| `PLUGIN_HOOK_NAMES` | `resolveIngestSource`（封闭钩子集） |
+| `PLUGIN_CONTRACT_VERSION` | `1`；版本不符直接拒载 |
+
+三条不可让步的约束：
+
+1. **插件产出不得重新定义 IR**：插件的 `emittedSchemaTypes` 只能落在管线已冻结的 schema 集内，`ingestSourceType` 必须 PascalCase 且全局唯一；否则 `DUPLICATE_INGEST_SOURCE_TYPE` / `UNDECLARED_PLUGIN_OUTPUT`。
+2. **核心对插件输出行使验收权**：`PluginRegistry` 用管线**同一个** schema 校验器验证插件产物，插件漂移在接缝处失败而不是污染下游（`INVALID_PLUGIN_OUTPUT_SCHEMA`）。
+3. **加载失败不静默**：`plugins/*/plugin.json` 载入失败即抛错。静默跳过会让管线行为取决于"哪个插件恰好能 import"，随后变成一句令人费解的 `INGEST_SOURCE_TYPE_UNAVAILABLE`。
+
+**接缝位置**：插件只插在 `Op.0` **之前**——把外部导出解析为已冻结的 `asset_source_package`。`Op.0` 因此永远不知道一个包从哪里来，算子契约对导出格式完全免疫。
+
+```text
+外部导出（可选宿主侧前置，如引擎编辑器内一次性导出）
+        │
+        ▼
+plugins/<id>/  ── resolveIngestSource ──►  maho.pgp.asset_source_package/v1
+        │                                        │
+        └── 由 PluginRegistry 校验产出 ───────────┘
+                                                 ▼
+                                    Op.0（不认识任何导出格式）
+```
+
+一等参考插件（每个插件 claim 一个独立的 `ingestSourceType`，互不污染）：
+
+| 插件 | `ingestSourceType` | 输入 | 引擎依赖 |
+|---|---|---|---|
+| `plugins/ue_bridge/` | `UeBridgeExport` | 引擎已导出的目录（`Content/Worlds/<World>/world_scene_manifest.json` + `.glb` + `.png`） | 无（编辑器只属于上游一次性导出） |
+| `plugins/asset_library/` | `AssetLibraryCatalog` | 资产库目录（`Catalog/catalog_index.json` + `Library/**/asset.mspec.json` + 网格） | **无渲染器、无缩略图、无引擎** |
+
+`ue_bridge` 的诚实性约束见其 `README.md`：几何事实（面数、顶点流）**从 GLB 容器实测**，无法实测
+的网格**带结构化诊断丢弃**，无法表示的 per-slot 参数**显式上报为不可表示**而不是塞进私有字段。
+
+`asset_library` 是**重建**而非搬运，理由是原工具链把渲染绑进了数据模型：为了拍缩略图，它无头启动
+引擎、走 MCP 抓帧、审计像素 —— 那是整条链唯一不可移植的部分，也让「条目是什么」依赖于「谁能给它
+拍照」。重建后职责切回正确接缝：**条目是什么**归插件，**要花多少三角面**从字节实测，**长什么样**
+归浏览器按需渲染。因此 `previewSourceType` 只有 `BrowserRendered` / `Missing` 两个取值，都不声称
+存在一张存图；`Materials` 不再是一等资产分类（管线本就禁止）；材质表面 / UV / 朝向词表直接复用
+`src/core/ir_schemas.mjs`，不再持有第二份拼写。旧版护照仍可读，`normalizePassport()` 在入口归一化
+并逐字段记录改名与丢弃 —— 精炼模型不等于「你的库读不了了」。
+
 ---
 
 ## 4. 独立仓库目标结构（`MahoStudio/`）
@@ -251,12 +301,13 @@ MahoStudio/
 │   ├── PROGRAMMABLE_GAME_PIPELINE_ARCHITECTURE.md # 本架构契约书（封板）
 │   └── P0_SCAFFOLD_PLAN.md                       # P0 脚手架施工单
 ├── src/
-│   ├── cli.mjs                                   # 独立零依赖 CLI（operators / skills / backends / validate / decompose / run）
+│   ├── cli.mjs                                   # 独立零依赖 CLI（operators / skills / backends / plugins / validate / decompose / run）
 │   ├── core/
 │   │   ├── canonical.mjs                         # Canonical JSON、SHA-256、contentHash、路径安全守卫
 │   │   ├── ir_schemas.mjs                        # 全部冻结枚举与 IR 校验器（AssetIR / BlockoutGuideline / SceneHierarchyIR / Grounded3CSpec）
 │   │   ├── operator_kernel.mjs                   # OperatorRegistry / ExecutorRegistry / InvariantGateRunner / OperatorKernel / LineageTree
 │   │   ├── vcycle_runner.mjs                     # 通用 V-Cycle 双向层级编排器（非刚性有机分区 Top-Down 并发 + Bottom-Up 边界融合）
+│   │   ├── plugin_contract.mjs                   # 冻结的插件协议：manifest 校验 / 钩子集 / PluginRegistry / 目录装载
 │   │   └── pipeline_runner.mjs                   # 顶层 PGP 编排器（Op.0 -> Stage 1 -> Stage 2 -> [Stage 3A ∥ Stage 3B -> Stage 4] -> Backend Export）
 │   ├── operators/
 │   │   ├── index.mjs                             # 注册全部 6 大核心算子 + 默认确定性参考后端
@@ -270,6 +321,22 @@ MahoStudio/
 │       ├── backend_contract.mjs                  # 引擎无关后端契约与 BackendRegistry
 │       ├── dryrun_backend.mjs                    # 通用参考后端（DryRunReference）
 │       └── maho_engine_backend.mjs               # Maho Engine 适配器后端（作为可插拔实现之一）
+├── src/support/                                  # 跨插件共用的中立工具
+│   └── glb_probe.mjs                             # 从 GLB 容器实测面数与顶点流（两个插件共用）
+├── plugins/
+│   ├── ue_bridge/                                # ingestSourceType = UeBridgeExport
+│   │   ├── plugin.json / plugin.mjs              # manifest + 唯一钩子 resolveIngestSource
+│   │   ├── bridge_reader.mjs                     # 导出目录 -> asset_source_package（几何事实实测，不可用则带诊断丢弃）
+│   │   ├── taxonomy_map.mjs                      # 名称/混合模式 -> 分类与表面语义（可覆盖，逐条记录判定依据）
+│   │   └── README.md
+│   └── asset_library/                            # ingestSourceType = AssetLibraryCatalog（无渲染器 / 无缩略图 / 无引擎）
+│       ├── plugin.json / plugin.mjs
+│       ├── core/taxonomy.mjs                     # 封闭词表（无 Materials 分类）+ 分类启发式
+│       ├── core/passport.mjs                     # 干净护照模型 + 旧文档入口归一化 + 严格校验
+│       ├── core/catalog.mjs                      # 轻索引投影与结构化检索
+│       ├── core/semantic_card.mjs                # 六档 profile 语义卡 + 光度包络硬规则
+│       ├── core/reader.mjs                       # 库目录 -> asset_source_package（面数实测胜于声明）
+│       └── README.md
 ├── skills/
 │   ├── index.json                                # schemaType: "maho.pgp.skills_index/v1", skillCount: 6
 │   ├── pgp-asset-decompose/SKILL.md

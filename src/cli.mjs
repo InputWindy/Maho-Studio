@@ -31,6 +31,7 @@ import {
   getSchemaValidator,
 } from './core/ir_schemas.mjs';
 import { PGP_CORE_OPERATOR_IDS } from './core/operator_kernel.mjs';
+import { loadPluginsFromDirectory } from './core/plugin_contract.mjs';
 import { formatRunSummary, runPgpPipeline } from './core/pipeline_runner.mjs';
 import {
   createSampleAssetSourcePackage,
@@ -40,6 +41,17 @@ import {
 } from './operators/index.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+/**
+ * Plugins are discovered from `<repo>/plugins`, or from `MAHO_STUDIO_PLUGIN_ROOT` when an embedder
+ * ships them somewhere else. Discovery is never skipped silently: a plugin directory that fails to
+ * load throws, because a pipeline that behaves differently depending on which plugin happened to
+ * be importable is exactly the drift this seam exists to prevent.
+ */
+async function loadStudioPlugins() {
+  const rootDirectory = process.env.MAHO_STUDIO_PLUGIN_ROOT ?? path.join(REPO_ROOT, 'plugins');
+  return loadPluginsFromDirectory({ rootDirectory });
+}
 
 const SCHEMA_ALIASES = Object.freeze({
   asset_ir: ASSET_IR_SCHEMA,
@@ -62,10 +74,16 @@ Commands:
   operators [--json]                          List the frozen operator catalogue
   skills    [--json]                          Validate and list the nested skill contracts
   backends  [--json]                          List registered engine backends
+  plugins   [--json]                          List loaded plugins and the ingest sources they claim
   validate  --schema=<name> --file=<path>     Validate one IR document
   decompose [--file=<path>|--sample] [--json] Decompose a source package into AssetIR
+  decompose --ingest-source=<Type> --ingest-root=<dir> [--json]
+                                              Resolve an external export through a plugin, then decompose
   run       [--backend=<id>] [--max-depth=1..3] [--out-dir=<dir>] [--json]
                                               Run the complete PGP
+
+Ingest source types are whatever the loaded plugins claim; \`plugins\` prints the list.
+The pipeline core itself names no vendor format.
 
 Schema names for validate:
   ${Object.keys(SCHEMA_ALIASES).join(', ')}
@@ -271,6 +289,30 @@ function commandBackends(flags) {
   return 0;
 }
 
+async function commandPlugins(flags) {
+  const registry = await loadStudioPlugins();
+  const capabilities = registry.describeCapabilities();
+  const payload = {
+    schemaType: 'maho.pgp.plugins_report/v1',
+    schemaVersion: 1,
+    ...capabilities,
+  };
+  if (flags.has('json')) {
+    printJson(payload);
+    return 0;
+  }
+  process.stdout.write(`Maho Studio plugins (${capabilities.pluginCount})\n`);
+  for (const plugin of capabilities.plugins) {
+    process.stdout.write(
+      `  ${plugin.pluginId}  (${plugin.pluginFamilyType})  ${plugin.displayName}\n      ingest sources: ${plugin.ingestSourceTypes.join(', ') || '<none>'}\n      host application required: ${plugin.requiresHostApplication}\n`,
+    );
+  }
+  if (capabilities.ingestSourceTypes.length === 0) {
+    process.stdout.write('  no plugin claims an ingest source type\n');
+  }
+  return 0;
+}
+
 async function commandValidate(flags) {
   const schemaAlias = flagValue(flags, 'schema', null);
   const filePath = flagValue(flags, 'file', null);
@@ -313,12 +355,35 @@ async function commandValidate(flags) {
 async function commandDecompose(flags) {
   const studio = runtime();
   const filePath = flagValue(flags, 'file', null);
+  const ingestSourceType = flagValue(flags, 'ingest-source', null);
+  const ingestRoot = flagValue(flags, 'ingest-root', null);
   let sourcePackage;
-  if (flags.has('sample') || filePath === null) {
+  let ingestReport = null;
+
+  if (typeof ingestSourceType === 'string') {
+    if (typeof ingestRoot !== 'string' || ingestRoot.length === 0) {
+      throw new CliUsageError('--ingest-source requires --ingest-root=<dir>');
+    }
+    const registry = await loadStudioPlugins();
+    const resolved = await registry.resolveIngestSource({
+      ingestSourceType,
+      rootDirectory: path.resolve(process.cwd(), ingestRoot),
+      manifestPath: flagValue(flags, 'ingest-manifest', null),
+    });
+    sourcePackage = resolved.assetSourcePackage;
+    ingestReport = {
+      pluginId: resolved.pluginId,
+      packageHash: resolved.packageHash,
+      packageId: sourcePackage.packageId,
+      entryCount: sourcePackage.assetEntries.length,
+      diagnostics: resolved.diagnostics,
+    };
+  } else if (flags.has('sample') || filePath === null) {
     sourcePackage = createSampleAssetSourcePackage();
   } else {
     sourcePackage = await readJsonFile(path.resolve(process.cwd(), filePath), 'asset source package');
   }
+
   const result = await studio.kernel.invoke(PGP_CORE_OPERATOR_IDS.decomposeAsset, sourcePackage, {
     params: {},
   });
@@ -326,6 +391,7 @@ async function commandDecompose(flags) {
     schemaType: 'maho.pgp.cli_decompose_output/v1',
     schemaVersion: 1,
     backendId: 'dryrun-reference',
+    ingest: ingestReport,
     assetLibrary: result.outputIR,
     diagnostics: result.diagnostics,
   };
@@ -417,6 +483,8 @@ async function main(argv) {
       return commandSkills(flags);
     case 'backends':
       return commandBackends(flags);
+    case 'plugins':
+      return commandPlugins(flags);
     case 'validate':
       return commandValidate(flags);
     case 'decompose':

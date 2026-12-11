@@ -132,7 +132,9 @@ export async function runPgpPipeline(options = {}) {
   const {
     kernel,
     backend,
-    assetSourcePackage,
+    assetSourcePackage = null,
+    ingestSource = null,
+    pluginRegistry = null,
     blockoutGuideline,
     maxDepth = 3,
     params = {},
@@ -162,7 +164,27 @@ export async function runPgpPipeline(options = {}) {
 
   const invocations = new Map();
 
-  const ingest = await kernel.invoke(PGP_CORE_OPERATOR_IDS.decomposeAsset, assetSourcePackage, {
+  // The ingest seam: a caller may hand over a finished frozen package, or an external source that a
+  // plugin turns into one. Resolving it HERE - before `Op.0` runs - is what keeps the operator
+  // contract independent of every export format: `Op.0` never learns where a package came from.
+  if ((assetSourcePackage === null) === (ingestSource === null)) {
+    throw new PgpError('runPgpPipeline requires exactly one of `assetSourcePackage` or `ingestSource`', {
+      code: 'AMBIGUOUS_INGEST_SOURCE',
+    });
+  }
+  let resolvedSourcePackage = assetSourcePackage;
+  let ingestResolution = null;
+  if (ingestSource !== null) {
+    if (pluginRegistry === null || typeof pluginRegistry.resolveIngestSource !== 'function') {
+      throw new PgpError('an `ingestSource` requires a `pluginRegistry` that can resolve it', {
+        code: 'PLUGIN_REGISTRY_REQUIRED',
+      });
+    }
+    ingestResolution = await pluginRegistry.resolveIngestSource(ingestSource);
+    resolvedSourcePackage = ingestResolution.assetSourcePackage;
+  }
+
+  const ingest = await kernel.invoke(PGP_CORE_OPERATOR_IDS.decomposeAsset, resolvedSourcePackage, {
     params: params.decompose ?? {},
   });
   invocations.set(PGP_STAGE_IDS.assetIngest, ingest);
@@ -267,6 +289,7 @@ export async function runPgpPipeline(options = {}) {
 
   const result = {
     report,
+    ingestResolution,
     assetLibrary: ingest.outputIR,
     blockoutScene: blockout.outputIR,
     sculptedScene: sculpt.outputIR,

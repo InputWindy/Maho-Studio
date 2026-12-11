@@ -132,14 +132,110 @@ runVCycleHierarchy({
 Maho 适配器是纯数据翻译：不启动引擎进程、不读二进制、不依赖 Maho 源码树，
 所有内容路径都是仓库相对的虚拟 POSIX 路径。
 
+## 确定性算子后端（零 DCC 依赖）
+
+`Op.4` 推导出的计划必须有执行体，否则只是图纸。`src/executors/deterministic/` 就是执行体：
+**14 个冻结 DCC 算子全部有纯 CPU 的确定性实现**，不安装任何 DCC 软件即可闭合 LookDev 环路。
+它只交换 `DccAssetState` 与 PNG / GLB 字节，不认识任何游戏引擎。
+
+| 能力 | 实现 |
+|---|---|
+| 顶点流 | 正面归一 / 贴地、硬边法线、MikkTSpace 风格 VEC4 切线、语义遮罩（曲率 / 遮挡 / 顶面 / 离地）、焊接平滑描边法线 |
+| 形状 | 9-Slice 分段拉伸、FFD / Taper / Bend / Twist、硬边倒角、按材质槽或连通分量拆合 |
+| 拓扑与 LOD | Garland-Heckbert QEM（边界 / UV 缝 / 材质缝约束）、LOD 链、紧致 AABB 碰撞代理 |
+| UV | 角度阈值分岛投影、skyline 图集打包、纹素密度规范化与诚实漂移报告 |
+| 纹理 | 确定性噪声（FBM / Worley / 划痕 / 条纹 / 流挂）、顶点遮罩 UV 光栅化 + 多轮 island dilation、Sobel 法线、卡通 Ramp + 去光影 + 色盘重映射 |
+
+### 能力分级（`capabilityTierType`）
+
+纯 CPU 实现对每个算子的可信度并不相同，把「产出了字节」当成「达到生产级」正是本表要防的失败模式。
+每个算子必须声明档位、上限说明，`NativeAcceptable` 还必须写明什么情况下应改道厂商后端：
+
+- **`NativeSufficient`**（9 个）：CPU 结果就是最终答案，可穷尽、与网格规模无关。
+- **`NativeAcceptable`**（5 个）：可用于生产，但有已写明的质量或吞吐上限。例如遮挡通道是
+  `aoRadiusMeters` 范围内的一环半球核、**不是射线烘焙**；智能展 UV 是盒子 / 平面投影级，
+  有机曲面会明显拉伸；QEM 质量有竞争力但吞吐比优化的 C++ 简化器低约一个数量级。
+- **`VendorRequired`**（6 项，`vendorOnlyCapabilityIds`）：**故意不实现**，显式声明缺口而非
+  悄悄近似 —— 高精度射线烘焙、有机重拓扑、稳健布尔、雕刻、布料 / 毛发 / 流体仿真、
+  原生工程格式解析。
+
+```js
+import { describeDeterministicCapabilities, compileDeclaredSlot } from './src/executors/deterministic/index.mjs';
+
+describeDeterministicCapabilities();       // 档位、上限、升级建议、厂商能力缺口
+const compiled = await compileDeclaredSlot({
+  state,                                   // 由真实 .glb 载入的 DccAssetState
+  vertexStreamCompletionPlan,              // Op.4 产出的顶点流计划
+  textureCompilationPlan,                  // Op.4 产出的纹理编译计划
+  resolution: 512,
+});
+// compiled.state.textures.{albedo,normal,orm,ramp} 是真实 RGBA 缓冲
+// compiled.executedSteps 记录每一步真实执行过的算子与状态哈希
+```
+
+**验收原则**：CPU 实现与任一厂商 DCC 的输出不可能逐字节相同，因此唯一裁判是确定性门禁
+（0 非有限数、0 退化面、面数预算、UV 利用率、PBR 物理安全窗、Ramp 单调性、法线可无损解码），
+而不是「和某个 DCC 一致」。
+
+## 插件扩展层（核心中立，格式特化）
+
+核心协议 `src/core/plugin_contract.mjs` 是**冻结的、厂商无关的**：它不认识任何引擎、格式或项目，
+并有一条自动化测试强制核心源码里不得出现其插件的厂商字符串。与具体格式相关的一切都挂在核心之上。
+
+| 冻结契约 | 内容 |
+|---|---|
+| `maho.pgp.plugin_manifest/v1` | `pluginId` / `pluginFamilyType` / `entryModule` / `capabilities`，字段封闭 |
+| `PLUGIN_FAMILY_TYPES` | `IngestSourceAdapter` \| `OperatorBackend` \| `EngineBackend`（封闭集） |
+| `PLUGIN_HOOK_NAMES` | `resolveIngestSource`（封闭钩子集） |
+| `PLUGIN_CONTRACT_VERSION` | `1`，版本不符直接拒载 |
+
+三条硬约束：
+
+1. **插件不能重新定义 IR**：`emittedSchemaTypes` 只能落在管线已冻结的 schema 集内，
+   `ingestSourceType` 必须 PascalCase 且全局唯一；
+2. **核心对插件产出行使验收权**：`PluginRegistry` 用管线**同一个** schema 校验器验证插件产物，
+   插件漂移在接缝处失败，而不是污染下游；
+3. **装载失败不静默**：`plugins/*/plugin.json` 载入失败即抛错 —— 静默跳过会让管线行为取决于
+   「哪个插件恰好能 import」。
+
+**接缝只在 `Op.0` 之前**：插件把外部导出解析成已冻结的 `asset_source_package`，因此 `Op.0`
+永远不知道一个包从哪里来，算子契约对各种导出格式天然免疫。
+
+```powershell
+node src/cli.mjs plugins --json
+node src/cli.mjs decompose --ingest-source=UeBridgeExport --ingest-root=<export-dir> --json
+```
+
+一等参考插件：
+
+| 插件 | 声明 | 职责 |
+|---|---|---|
+| [`plugins/ue_bridge/`](plugins/ue_bridge/README.md)（`ue-bridge`） | claim `UeBridgeExport` | 纯 Node 读取**已导出**的引擎目录，**不启动也不链接任何引擎编辑器** |
+| [`plugins/asset_library/`](plugins/asset_library/README.md)（`asset-library`） | claim `AssetLibraryCatalog` | 读资产库目录（轻索引 + 每件护照 + 已发布网格），**无渲染器、无缩略图、无引擎** |
+
+两者的几何事实（面数、顶点流）都**从 GLB 容器实测**，无法实测的网格**带结构化诊断丢弃**，v1
+schema 承载不了的 per-slot 参数**显式上报为不可表示**而不是塞进私有字段。
+
+资产库插件是**重建**而非搬运：原工具链为了拍缩略图而无头启动引擎、抓帧、审计像素，那 2,700 行
+是整条链唯一不可移植的部分，也把「数据模型」绑在了「谁能给它拍照」上。重建后职责被切在它本该
+在的接缝上：**条目是什么**归插件，**要花多少三角面**从字节实测，**长什么样**归浏览器按需渲染。
+因此 `previewSourceType` 只有两个诚实取值：`BrowserRendered` / `Missing`，都不声称存在一张存图。
+旧文档仍可读：`normalizePassport()` 接受旧形状并逐字段记录改名与丢弃。
+
+**新增一个 ingest 源 = 新增一个 `plugins/` 子目录**（一份 manifest + 一个钩子 + 自己的测试），
+核心、算子与各阶段零改动。
+
 ## 仓库结构
 
 ```text
 src/core/        canonical / ir_schemas / operator_kernel / vcycle_runner / pipeline_runner
 src/operators/   6 大核心算子 + 组合根（注册表 / 门禁 / 双后端 / 示例世界）
 src/backends/    后端契约与注册表 + dry-run 参考后端 + Maho Engine 适配器
+src/executors/deterministic/  纯 CPU 算子执行体：14 个 DCC 算子 + GLB / PNG / PBR 审计支撑库
+src/support/     跨插件共用的中立工具（GLB 几何探测）
+plugins/         插件扩展：ue_bridge（引擎导出源）、asset_library（资产库目录源）
 skills/          index.json + 6 份 SKILL.md（与 OperatorRegistry 1:1）
-test/            内核与 IR / V-Cycle 与算子 / E2E、后端、CLI 与仓库红线
+test/            内核与 IR / V-Cycle 与算子 / E2E、后端、CLI 与仓库红线 / 算子执行体 / 两个插件各一套
 docs/            架构契约书 + P0 施工单
 ```
 
@@ -149,8 +245,11 @@ docs/            架构契约书 + P0 施工单
 operators [--json]                          列出冻结算子目录
 skills    [--json]                          校验并列出 Skill 契约（含 SKILL.md 存在性与 1:1 一致性）
 backends  [--json]                          列出已注册引擎后端
+plugins   [--json]                          列出已装载插件与其声明的 ingest 源类型
 validate  --schema=<name> --file=<path>     校验单份 IR
 decompose [--file=<path>|--sample] [--json] 拆解资产包为 AssetIR
+decompose --ingest-source=<Type> --ingest-root=<dir> [--json]
+                                            先经插件解析外部导出，再拆解
 run       [--backend=<id>] [--max-depth=1..3] [--out-dir=<相对路径>] [--json]
 ```
 
@@ -185,6 +284,15 @@ npm test
 3A / 3B 真并行、双后端投影对比、逐字节复现、Skill 1:1、CLI 全命令与仓库红线
 （0 依赖、0 `node_modules`、0 禁用分类后缀、0 字面量本机路径、UTF-8 无 BOM、仅 LF）。
 
+确定性算子后端另有 3 套专项测试（`test/dcc_*.test.mjs`，共 54 例，全部离线自造夹具、0 跳过）：
+D1 覆盖算子 IR、后端路由、顶点流、形状变形、QEM 减面、展 UV 与 GLB 往返；D2 覆盖程序化 PBR、
+1D/2D Ramp、平滑描边法线与物理审计；D3 覆盖能力分级、计划到算子的绑定完整性、真实执行与逐字节确定性。
+
+插件另有 2 套专项测试（`test/plugin_*.test.mjs`，39 例）：核心协议封闭性、manifest 拒收、源类型
+唯一性、冻结注册表、插件产出的 schema 验收，以及在一份**真实生成的导出目录**与一份**真实生成的库
+目录**（真 GLB + 真 PNG + 旧版护照）上跑通「插件 → asset_source_package → Op.0 → AssetIR」全链路、
+逐字节复现、以及「护照声明的面数被实测值纠正」这条诚实性规则。
+
 ## 扩展指南
 
 **新增算子**：实现 `OPERATOR_ID` / `OPERATOR_DEFINITION` / `executor` / `registerOperator`，
@@ -200,7 +308,8 @@ npm test
 P0 交付的是**真实可运行的确定性参考实现**：数据结构、哈希、并发调度、融合收敛、
 缓存去重与后端投影全部是真实现，不是占位壳。
 
-- **P1**：Op.0 真实 UE / glTF 导出包深度拆解；Op.4 接入真实顶点流烘焙与程序化纹理合成器。
+- **P1**：Op.0 真实 UE / glTF 导出包深度拆解；Op.4 的计划经 `src/executors/deterministic/`
+  真实执行并落盘 GLB / PNG 产物（执行体已就绪，剩余工作是把产物写入接入 `Op.4` 的管线路径）。
 - **P2**：Stage 1–3 执行体切换为多模态 Agent 集群，契约与门禁保持不变。
 - **P3**：`MahoEngineBackend` 接通 `MASP/1` 并发总线、离屏棚拍、离线 ShaderCook 与打包。
 

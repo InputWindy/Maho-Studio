@@ -48,7 +48,7 @@ const CACHE_ROOT = path.join(REPO_ROOT, '.cache');
 const TEST_RUN_DIR = path.join(CACHE_ROOT, `test-${randomUUID().slice(0, 8)}`);
 const BANNED_SUFFIX = ['K', 'ind'].join('');
 
-const DELIVERED_TEXT_ROOTS = ['src', 'test', 'skills', 'docs'];
+const DELIVERED_TEXT_ROOTS = ['src', 'test', 'skills', 'docs', 'plugins'];
 const DELIVERED_ROOT_FILES = ['package.json', 'README.md'];
 const SKIP_DIR_NAMES = new Set(['.git', 'node_modules', '.cache']);
 
@@ -570,10 +570,42 @@ test('the exact delivery inventory exists', () => {
     'src/backends/backend_contract.mjs',
     'src/backends/dryrun_backend.mjs',
     'src/backends/maho_engine_backend.mjs',
+    'src/executors/deterministic/index.mjs',
+    'src/executors/deterministic/dcc/operator_ir.mjs',
+    'src/executors/deterministic/dcc/vertex_stream.mjs',
+    'src/executors/deterministic/dcc/shape_deformer.mjs',
+    'src/executors/deterministic/dcc/decimate_lod.mjs',
+    'src/executors/deterministic/dcc/uv_unwrapper.mjs',
+    'src/executors/deterministic/dcc/procedural_texture.mjs',
+    'src/executors/deterministic/dcc/stylized_ramp.mjs',
+    'src/executors/deterministic/support/canonical_json.mjs',
+    'src/executors/deterministic/support/glb_codec.mjs',
+    'src/executors/deterministic/support/png_codec.mjs',
+    'src/executors/deterministic/support/pbr_auditor.mjs',
+    'src/core/plugin_contract.mjs',
+    'plugins/ue_bridge/plugin.json',
+    'plugins/ue_bridge/plugin.mjs',
+    'plugins/ue_bridge/bridge_reader.mjs',
+    'plugins/ue_bridge/taxonomy_map.mjs',
+    'plugins/ue_bridge/README.md',
+    'plugins/asset_library/plugin.json',
+    'plugins/asset_library/plugin.mjs',
+    'plugins/asset_library/core/taxonomy.mjs',
+    'plugins/asset_library/core/passport.mjs',
+    'plugins/asset_library/core/catalog.mjs',
+    'plugins/asset_library/core/semantic_card.mjs',
+    'plugins/asset_library/core/reader.mjs',
+    'plugins/asset_library/README.md',
+    'src/support/glb_probe.mjs',
     'skills/index.json',
     'test/pgp_kernel_and_ir.test.mjs',
     'test/pgp_vcycle_and_operators.test.mjs',
     'test/pgp_e2e_backends_and_cli.test.mjs',
+    'test/dcc_d1_geometry.test.mjs',
+    'test/dcc_d2_textures.test.mjs',
+    'test/dcc_d3_executor_backend.test.mjs',
+    'test/plugin_ue_bridge.test.mjs',
+    'test/plugin_asset_library.test.mjs',
   ];
   for (const relativePath of expected) {
     const absolutePath = path.join(REPO_ROOT, ...relativePath.split('/'));
