@@ -557,6 +557,9 @@ test('every delivered file is UTF-8 without BOM and uses LF line endings only', 
 
 test('the exact delivery inventory exists', () => {
   const expected = [
+    '.gitattributes',
+    '.gitmodules',
+    'AGENTS.md',
     'package.json',
     'README.md',
     'src/cli.mjs',
@@ -681,4 +684,91 @@ test('the exact delivery inventory exists', () => {
       `missing skills/${skillId}/SKILL.md`,
     );
   }
+});
+
+/* ------------------------------------------------------------------------- */
+/* The engine submodule                                                       */
+/* ------------------------------------------------------------------------- */
+
+/**
+ * `engine/` is the ONE place in this repository whose contents are not authored here.
+ *
+ * The convention is "change the engine in its own checkout, then move the gitlink", and a convention
+ * that nothing checks is a convention that decays. These assertions are the check: the submodule may
+ * only ever be READ from in this repository, and the pointer must describe what is actually on disk.
+ *
+ * A clone that has not initialised the submodule is a supported state - this repository is
+ * zero-dependency, so the absence is asserted rather than skipped over.
+ */
+test('the engine is a read-only submodule whose pointer matches what is checked out', () => {
+  const gitModulesPath = path.join(REPO_ROOT, '.gitmodules');
+  assert.equal(existsSync(gitModulesPath), true, 'the repository must declare its engine submodule');
+  const gitModules = readFileSync(gitModulesPath, 'utf8');
+  assert.match(gitModules, /^\[submodule "engine"\]$/m, 'the submodule must be named "engine"');
+  assert.match(
+    gitModules,
+    /^\s*url = https:\/\/github\.com\/InputWindy\/Maho\.git$/m,
+    'the submodule must point at the engine repository',
+  );
+  assert.match(
+    gitModules,
+    /^\s*branch = master$/m,
+    'the submodule must track a branch, so `update --remote` follows that branch instead of a detached commit',
+  );
+
+  const engineDirectory = path.join(REPO_ROOT, 'engine');
+  const initialised = existsSync(path.join(engineDirectory, '.git'));
+
+  if (!initialised) {
+    // A clone without `--recursive` is supported on purpose: nothing in src/ reads this directory.
+    const entries = existsSync(engineDirectory) ? readdirSync(engineDirectory) : [];
+    assert.deepEqual(entries, [], 'an uninitialised submodule must leave engine/ empty');
+    return;
+  }
+
+  const git = (args) =>
+    spawnSync('git', args, { cwd: engineDirectory, encoding: 'utf8' }).stdout.trim();
+
+  // The pointer this repository commits to...
+  const pointer = spawnSync('git', ['ls-files', '-s', 'engine'], { cwd: REPO_ROOT, encoding: 'utf8' })
+    .stdout.trim()
+    .split(/\s+/)[1];
+  // ...and what is really checked out.
+  const checkedOut = git(['rev-parse', 'HEAD']);
+  assert.equal(
+    pointer,
+    checkedOut,
+    'the gitlink must equal the engine commit on disk; run `git submodule update --remote engine` and commit the pointer',
+  );
+
+  // The whole point: nobody edits inside the submodule, because a change there ships with no engine
+  // build and no MahoSandbox run behind it.
+  const dirty = git(['status', '--porcelain']);
+  assert.equal(
+    dirty,
+    '',
+    `engine/ is read-only in this repository; change the engine in its own checkout instead. Dirty:\n${dirty}`,
+  );
+});
+
+/**
+ * The engine is reached through the backend contract, never through a filesystem path.
+ *
+ * This is what makes "a clone without the submodule still works" true rather than aspirational: if any
+ * module under `src/` or `plugins/` opened `engine/...`, the absence of the submodule would break the
+ * pipeline, and the zero-dependency claim would be false.
+ */
+test('no module reads the engine submodule by path', () => {
+  const offenders = [];
+  for (const root of ['src', 'plugins']) {
+    for (const file of walkFiles(path.join(REPO_ROOT, root))) {
+      const text = readFileSync(file, 'utf8');
+      for (const needle of ["'engine/", '"engine/', '../engine/', "'./engine/"]) {
+        if (text.includes(needle)) {
+          offenders.push(`${path.relative(REPO_ROOT, file).split(path.sep).join('/')} -> ${needle}`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(offenders, [], 'the engine must only be reached through the backend contract');
 });

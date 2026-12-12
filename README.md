@@ -280,6 +280,12 @@ engine/          子模块（submodule）：Maho Engine 本体，Studio 的其�
 子模块把"我依赖哪个引擎提交"钉成一个 40 位的 gitlink，既可精确复现，又不会把引擎的 C++ 构建产物、
 第三方库或历史带进 Studio 的提交历史。Studio 自身仍然**零依赖**：不初始化子模块，它照样能跑。
 
+> **`engine/` 是只读依赖。改引擎请改引擎自己的那个 checkout，不要在这个仓库里改。**
+> 流程是：在引擎仓改 → 构建 + `MahoSandbox` → 提交推送 → 回到本仓 `git submodule update --remote engine`
+> → 提交新的 gitlink。`engine/` 一旦变脏或被固定到别的提交，本仓的测试会直接失败 —— 这条约定由
+> `test/pgp_e2e_backends_and_cli.test.mjs` 里两条断言强制执行，而不是靠文档自觉。
+> 完整规则见 [`AGENTS.md`](AGENTS.md)。
+
 ## CLI
 
 ```text
