@@ -17,6 +17,7 @@ Maho Studio 与 Maho Engine 是两个**完全平行**的独立项目：
 要求 Node.js 24+，**零第三方依赖**，无需 `npm install`（仓库中不存在也不允许存在 `node_modules`）。
 
 ```powershell
+git clone --recursive https://github.com/InputWindy/Maho-Studio.git
 node src/cli.mjs operators --json
 node src/cli.mjs skills --json
 node src/cli.mjs backends --json
@@ -259,9 +260,25 @@ src/executors/deterministic/  纯 CPU 算子执行体：14 个 DCC 算子 + GLB 
 src/support/     跨插件共用的中立工具（GLB 几何探测）
 plugins/         插件扩展：ue_bridge（引擎导出源）、asset_library（资产库目录源）
 skills/          index.json + 6 份 SKILL.md（与 OperatorRegistry 1:1）
-test/            内核与 IR / V-Cycle 与算子 / E2E、后端、CLI 与仓库红线 / 算子执行体 / 两个插件各一套
-docs/            架构契约书 + P0 施工单
+test/            内核与 IR / V-Cycle 与算子 / E2E、后端、CLI 与仓库红线 / 算子执行体 / 各插件各一套
+docs/            架构契约书 + P0 施工单 + 各插件规格书
+engine/          子模块（submodule）：Maho Engine 本体，Studio 的其中一个运行时后端
 ```
+
+## 引擎子模块
+
+`engine/` 是 **git submodule**，指向 `https://github.com/InputWindy/Maho.git` 的 `master`。
+
+| 场景 | 命令 |
+|---|---|
+| 首次克隆（连同引擎） | `git clone --recursive https://github.com/InputWindy/Maho-Studio.git` |
+| 已克隆但引擎目录为空 | `git submodule update --init --recursive` |
+| 把引擎推进到它自己的 `master` 最新 | `git submodule update --remote engine` |
+| 只在 Studio 内开发（不拉引擎） | 不初始化子模块即可，全部 327 个测试与所有 CLI 命令照常工作 |
+
+**为什么是子模块而不是拷贝**：Studio 与 Engine 是**平行开发的两个仓库**，各自有独立的红线、构建与发布节奏。
+子模块把"我依赖哪个引擎提交"钉成一个 40 位的 gitlink，既可精确复现，又不会把引擎的 C++ 构建产物、
+第三方库或历史带进 Studio 的提交历史。Studio 自身仍然**零依赖**：不初始化子模块，它照样能跑。
 
 ## CLI
 
