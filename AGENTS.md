@@ -16,17 +16,18 @@ does not host it.
 
 | | Where | What you may do |
 |---|---|---|
-| **Engine development** | the engine repository`s own checkout (`Maho`, a sibling of this repository) | edit, build, test, commit, push there |
-| **Engine consumption** | `engine/` — the submodule inside this repository | **read only**; `git submodule update` to move it |
+| **Engine development** | the engine repository's own checkout (`Maho`, a sibling of this repository), on **`master`** | iterate, build, test, commit, push on `master`; when a milestone is verified, merge `master` into **`release`** and push `release` |
+| **Engine consumption** | `engine/` — the submodule inside this repository, tracking **`release`** | **read only**; `git submodule update --remote engine` to pull the latest published `release` |
 
 Moving the engine forward is a three-step ritual, always in this order:
 
 ```powershell
-# 1. change the engine in ITS OWN working copy, not here
-#    (the engine repository, checked out anywhere except inside this one)
-#    ... edit, build all 5 presets, run MahoSandbox, commit, push to its origin ...
+# 1. iterate on the engine in ITS OWN working copy on `master`, not here
+#    ... edit, build all 5 presets, run MahoSandbox, commit & push `master` ...
+#    When a milestone is ready for MahoStudio, merge `master` -> `release` and push `release`:
+#    git checkout release && git merge --ff-only master && git push origin release && git checkout master
 
-# 2. bring this repository's pointer up to that pushed commit
+# 2. bring this repository's pointer up to the pushed `release` branch
 git submodule update --remote engine
 
 # 3. commit the new gitlink (the pointer IS the change; no engine file appears in this diff)

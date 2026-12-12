@@ -267,21 +267,21 @@ engine/          子模块（submodule）：Maho Engine 本体，Studio 的其�
 
 ## 引擎子模块
 
-`engine/` 是 **git submodule**，指向 `https://github.com/InputWindy/Maho.git` 的 `master`。
+`engine/` 是 **git submodule**，只跟踪 `https://github.com/InputWindy/Maho.git` 的 **`release`** 发布分支（引擎日常迭代在 `master`，达到里程碑后合并到 `release`）。
 
 | 场景 | 命令 |
 |---|---|
 | 首次克隆（连同引擎） | `git clone --recursive https://github.com/InputWindy/Maho-Studio.git` |
 | 已克隆但引擎目录为空 | `git submodule update --init --recursive` |
-| 把引擎推进到它自己的 `master` 最新 | `git submodule update --remote engine` |
-| 只在 Studio 内开发（不拉引擎） | 不初始化子模块即可，全部 327 个测试与所有 CLI 命令照常工作 |
+| 把引擎推进到最新 `release` 里程碑 | `git submodule update --remote engine` |
+| 只在 Studio 内开发（不拉引擎） | 不初始化子模块即可，全部 329 个测试与所有 CLI 命令照常工作 |
 
 **为什么是子模块而不是拷贝**：Studio 与 Engine 是**平行开发的两个仓库**，各自有独立的红线、构建与发布节奏。
-子模块把"我依赖哪个引擎提交"钉成一个 40 位的 gitlink，既可精确复现，又不会把引擎的 C++ 构建产物、
+子模块把"我依赖哪个引擎发布版本"钉成一个 40 位的 gitlink，既可精确复现，又不会把引擎的 C++ 构建产物、
 第三方库或历史带进 Studio 的提交历史。Studio 自身仍然**零依赖**：不初始化子模块，它照样能跑。
 
-> **`engine/` 是只读依赖。改引擎请改引擎自己的那个 checkout，不要在这个仓库里改。**
-> 流程是：在引擎仓改 → 构建 + `MahoSandbox` → 提交推送 → 回到本仓 `git submodule update --remote engine`
+> **`engine/` 是只读依赖，且只消费引擎的 `release` 分支。改引擎请改引擎自己的那个 checkout 的 `master` 分支，不要在这个仓库里改。**
+> 流程是：在引擎仓 `master` 迭代 → 构建 + `MahoSandbox` → 达到里程碑后合并到 `release` 并推送 → 回到本仓 `git submodule update --remote engine`
 > → 提交新的 gitlink。`engine/` 一旦变脏或被固定到别的提交，本仓的测试会直接失败 —— 这条约定由
 > `test/pgp_e2e_backends_and_cli.test.mjs` 里两条断言强制执行，而不是靠文档自觉。
 > 完整规则见 [`AGENTS.md`](AGENTS.md)。

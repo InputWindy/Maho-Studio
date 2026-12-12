@@ -712,8 +712,8 @@ test('the engine is a read-only submodule whose pointer matches what is checked 
   );
   assert.match(
     gitModules,
-    /^\s*branch = master$/m,
-    'the submodule must track a branch, so `update --remote` follows that branch instead of a detached commit',
+    /^\s*branch = release$/m,
+    'the submodule must track the release branch, so `update --remote` only pulls published engine milestones',
   );
 
   const engineDirectory = path.join(REPO_ROOT, 'engine');
