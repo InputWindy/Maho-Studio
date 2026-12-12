@@ -1,0 +1,17 @@
+# Line endings are part of this repository's contract, not a local preference.
+#
+# The delivery check in `test/pgp_e2e_backends_and_cli.test.mjs` asserts that every delivered text
+# file is LF only. Without this file, a Windows clone with the common `core.autocrlf=true` setting
+# checks every text file out as CRLF and that check fails on a tree the contributor never edited -
+# a red line that only holds on the machine that wrote the files is not a red line.
+#
+# `eol=lf` normalises the WORKING TREE to LF on every platform, which is what the check reads.
+* text=auto eol=lf
+
+# Binaries must never be converted: a CR inserted into a PNG or a GLB corrupts it silently.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.glb binary
+*.zip binary
