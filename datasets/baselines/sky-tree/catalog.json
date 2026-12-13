@@ -1,0 +1,295 @@
+{
+  "schemaVersion": 1,
+  "groupId": "sky-tree",
+  "sourceType": "localSnapshot",
+  "snapshotDate": "2026-12-14",
+  "trainingApproved": false,
+  "inventorySha256": "2129916e785e120f67c7298b4c5325377ac760e4aec2250d778ad149082f6786",
+  "archives": [
+    {
+      "directory": "a",
+      "files": 857,
+      "bytes": 628211411
+    },
+    {
+      "directory": "lab",
+      "files": 355,
+      "bytes": 834871827
+    }
+  ],
+  "rounds": [
+    {
+      "revision": "B1",
+      "directory": "lab/runs/B1/",
+      "frames": [
+        "cross-640-6.png",
+        "cross-960-12.png",
+        "hero-640-6.png",
+        "hero-960-12.png"
+      ],
+      "mainRoute": {
+        "sampleCount": 19936,
+        "noSupport": 0,
+        "aboveHits": 0
+      }
+    },
+    {
+      "revision": "B2",
+      "directory": "lab/runs/B2/",
+      "frames": [
+        "arc-960-16.png",
+        "cross-640-8.png",
+        "cross-960-16.png",
+        "hero-640-8.png",
+        "hero-960-16.png"
+      ],
+      "mainRoute": {
+        "sampleCount": 19936,
+        "noSupport": 0,
+        "aboveHits": 37
+      }
+    },
+    {
+      "revision": "B3",
+      "directory": "lab/runs/B3/",
+      "frames": [
+        "arc-960-18.png",
+        "cross-1280-32.png",
+        "cross-640-10.png",
+        "factor-00-cross.png",
+        "factor-00-hero.png",
+        "factor-01-cross.png",
+        "factor-01-hero.png",
+        "factor-10-cross.png",
+        "factor-10-hero.png",
+        "factor-11-cross.png",
+        "factor-11-hero.png",
+        "garden-960-18.png",
+        "hero-1280-32.png",
+        "hero-640-10.png"
+      ],
+      "mainRoute": {
+        "sampleCount": 19936,
+        "noSupport": 0,
+        "aboveHits": 37
+      }
+    },
+    {
+      "revision": "C0",
+      "directory": "lab/runs/C0/",
+      "frames": [
+        "arc-960-18.png",
+        "cross-1280-32.png",
+        "cross-640-10.png",
+        "hero-1280-32.png",
+        "hero-640-10.png"
+      ],
+      "mainRoute": {
+        "sampleCount": 19936,
+        "noSupport": 0,
+        "aboveHits": 37
+      }
+    },
+    {
+      "revision": "C1",
+      "directory": "lab/runs/C1/",
+      "frames": [
+        "cross-1280-32.png",
+        "cross-640-10.png",
+        "garden-960-18.png",
+        "hero-1280-32.png",
+        "hero-640-10.png"
+      ],
+      "mainRoute": {
+        "sampleCount": 19936,
+        "noSupport": 0,
+        "aboveHits": 37
+      }
+    },
+    {
+      "revision": "C2",
+      "directory": "lab/runs/C2/",
+      "frames": [
+        "arc-960-18.png",
+        "cross-1280-32.png",
+        "cross-640-10.png",
+        "garden-960-18.png",
+        "hero-1280-32.png",
+        "hero-640-10.png"
+      ],
+      "mainRoute": {
+        "sampleCount": 20300,
+        "noSupport": 0,
+        "aboveHits": 0
+      }
+    },
+    {
+      "revision": "C3",
+      "directory": "lab/runs/C3/",
+      "frames": [
+        "arc-960-18.png",
+        "arrival-960-18.png",
+        "cross-1280-32.png",
+        "cross-640-10.png",
+        "garden-960-18.png",
+        "hero-1280-32.png",
+        "hero-640-10.png",
+        "orbit-960-18.png"
+      ],
+      "mainRoute": {
+        "sampleCount": 20300,
+        "noSupport": 0,
+        "aboveHits": 0
+      }
+    },
+    {
+      "revision": "C4",
+      "directory": "lab/runs/C4/",
+      "frames": [
+        "arc-960-18.png",
+        "arrival-960-18.png",
+        "cross-1280-32.png",
+        "cross-640-10.png",
+        "garden-960-18.png",
+        "hero-1280-32.png",
+        "hero-1920-64.png",
+        "hero-640-10.png",
+        "orbit-960-18.png"
+      ],
+      "mainRoute": {
+        "sampleCount": 20300,
+        "noSupport": 0,
+        "aboveHits": 0
+      }
+    }
+  ],
+  "cases": [
+    "sky-tree-materials",
+    "sky-tree-clearance",
+    "sky-tree-assembly",
+    "sky-tree-randomness",
+    "sky-tree-scope",
+    "sky-tree-capability",
+    "sky-tree-clouds",
+    "sky-tree-arrival"
+  ],
+  "references": {
+    "a/dcc/README.md": "50817ec73ea6f710f486d78c1df99430be6a68c1840fc6d756556cb5aa544d50",
+    "a/dcc/build_scene.py": "4498ac3715047bd88f7c99c9e2c11225f50958db2899595265c70b6cfa778ba5",
+    "a/delivery/SkyTreeWalk.zip": "b93a3dff172ae1fe25754799597e1c8dd64ba690d2942c4f7b1cfbec4c45cbf1",
+    "a/proof/studio-c-final/attempts/2262a08a8ac4f5b8b61eafdccde11b1b944ed25fc0d25c7c70429dbab77fb97d/out/browser/approach.png": "c80da797ecf66c69208cf642799ca54dd753bcad5618a6e0048828700f57d756",
+    "a/proof/studio-c-final/attempts/2262a08a8ac4f5b8b61eafdccde11b1b944ed25fc0d25c7c70429dbab77fb97d/out/browser/arrival.png": "5d69478ada53c9cab87ab38d1bf15cbca6a8b47c6687796d5cee72c83b6a2d55",
+    "a/proof/studio-c-final/attempts/2262a08a8ac4f5b8b61eafdccde11b1b944ed25fc0d25c7c70429dbab77fb97d/out/browser/start.png": "338a458faf77440fd42f7b67a784c8d07f1c2ba78905e2c3d718e8fb98431e63",
+    "a/proof/studio-c-final/attempts/5fa9a58cb2eb07c0f447159b6e71043ee509407bc582ff0bd1c9bd98190ac9e8/out/browser/final.png": "66952bc1a949d3924db3ba14910c915c11ff99160d89dafc1716fa07f7b83c77",
+    "a/proof/studio-c-final/attempts/5fa9a58cb2eb07c0f447159b6e71043ee509407bc582ff0bd1c9bd98190ac9e8/out/browser/start.png": "267bdd800912a0ff575812217e6b770303e0802e74b93efdde369646d90bfebd",
+    "a/proof/studio-c-final/attempts/68130d02f88e6ee2d98e45d59ad35fc1e1e8f70cad5d686f6e38309e1dbda9d0/out/dcc/hero.png": "419b85f69966888ee30d34cddaf9b4cdba6a79eaedd9aa9c381a4aa5a12213a4",
+    "a/proof/studio-c-final/attempts/68130d02f88e6ee2d98e45d59ad35fc1e1e8f70cad5d686f6e38309e1dbda9d0/out/dcc/scene.blend": "13952f595abe91fe13ed9636086472df414050a37584c99c6b69809a6fcc7239",
+    "a/proof/studio-c-final/attempts/68130d02f88e6ee2d98e45d59ad35fc1e1e8f70cad5d686f6e38309e1dbda9d0/out/dcc/scene.glb": "dcbe77e6489a52245b40b5c21df44300c7b853e6d545cf1e126c6a5c750c9611",
+    "a/proof/studio-c-final/attempts/68130d02f88e6ee2d98e45d59ad35fc1e1e8f70cad5d686f6e38309e1dbda9d0/out/dcc/side.png": "8cb86ded57177856c20f93da3725d7da2ec82db1a1349f7d0e07739d0793c18b",
+    "a/proof/studio-c-final/attempts/68130d02f88e6ee2d98e45d59ad35fc1e1e8f70cad5d686f6e38309e1dbda9d0/out/dcc/textures/sky_equirect.png": "0980c40f1e09617d7dbbbe557671571672b435a964eed01e1b5d3c2bf95cb1e6",
+    "a/proof/studio-c-final/protocol-report.json": "0159fbefda4ab8f4d44d3e2b26bb3b72bc0d3f4ae6100e1c88587f990f601ffd",
+    "a/proof/studio-c-final/report.json": "e814a7e029a4d5bf739c78d1426291f9c5bb4b88e10d75812280a350e22b15ec",
+    "a/reference/concept.png": "87a8093ad3f869b7affef7c7c062b30f1b3c2d8a8a92dc5c2acc2f6468d70123",
+    "a/scene-design.json": "2ad13a079204367166d8ddb80318bc85c3aff0de194d0979a69835a015051405",
+    "lab/arbor-notes.md": "8065f65468096a67b2679ea2b109de45c1be5c7f774f1a90e9f26dc527b46a7b",
+    "lab/check-bridge/C/assets/index.json": "9aa990d55583b05ee05b12ef02b89793573c0595530561f6aa08fe2571dd42c3",
+    "lab/check-bridge/C/garden-notes.md": "fd22ef066262e26ca97dfa940e686d0f9b7758aef07356f7d458b2a34e007725",
+    "lab/check-bridge/C/prepare.py": "786a798dbd4687bff484e74a9da55ae724b46ceb9a4b7db3274e46d090fbc2c8",
+    "lab/check-bridge/final/garden.py": "672368f3779ef72678ec22a1029008fe8743d8111a5fb51085d53c81bce2c4bb",
+    "lab/check-bridge/final/notes.md": "1cb6468253d2705df69e3199810038dc4a5d902ff91fb67c0db2b2a27b8e6da4",
+    "lab/check-city/C/notes.md": "445c8666042c551f8367a8dc546364dc050256a4e5f5787089f17ccf09c83108",
+    "lab/index.html": "931986e59e418efde5e8ef3ef340554698e068ec510876fcce0927b399bdb0be",
+    "lab/local/factor.py": "8ea4793515a8ae014aa277a3282ffe902fcf7a1e31bbb20305c1305ed0b0886d",
+    "lab/notes/journal.md": "b98850fd527cdafbc9cd713e05c43e4f4cd51a24de1cdf20e381500cf4c365f0",
+    "lab/notes/manifests.json": "aad0c3c6c69064318addffb08d813f75ec2e3bf9a51396740486ec771cd1f936",
+    "lab/notes/orders.md": "9d8eba799d1d68fc0ac333a27d97e0aa36dbe39d1fd58aacd72d064ab524c858",
+    "lab/reference/A-hero.png": "419b85f69966888ee30d34cddaf9b4cdba6a79eaedd9aa9c381a4aa5a12213a4",
+    "lab/reference/A-side.png": "8cb86ded57177856c20f93da3725d7da2ec82db1a1349f7d0e07739d0793c18b",
+    "lab/reference/concept.png": "87a8093ad3f869b7affef7c7c062b30f1b3c2d8a8a92dc5c2acc2f6468d70123",
+    "lab/runs/B1/cross-640-6.png": "ba91a3e0eb965846eb29effe6028e3904359785e8081da38d5463ee07eccf703",
+    "lab/runs/B1/cross-960-12.png": "7b9d81e120ecd203baeb022d90a637bbe2f93f3560a05042ea3e33f48c8faa31",
+    "lab/runs/B1/hero-640-6.png": "6b48da900ae1057f967272031fc6c2b7af7a95f3e7618f97c9c913ccd5d667ea",
+    "lab/runs/B1/hero-960-12.png": "42e3d4701b79aa4e78cbddf9ce2d568713989f857aa51bf959f8274f74c3711e",
+    "lab/runs/B1/inspection.json": "826a70450b9d0404571be33ac7b4f0dd35fb7e0052b8d879695014d87e209d16",
+    "lab/runs/B1/manifest.json": "54c793b9a34a94bc77c6ca377305b208b188c5c25e178acd7eb0bbc974038970",
+    "lab/runs/B1/sky.blend": "3a629d5394ec9520e8ab5cc1b1e12c01f6b481d789f6109b7b7e854dae88dd28",
+    "lab/runs/B1/src/city.py": "214cfdd0841b4b03c52ce550e0d4dc7c0d178c17d42c008e0ce1132384f3c63c",
+    "lab/runs/B2/arc-960-16.png": "5d8c6c0871c9af6a8db6d7b92bcb8d2a915d6f0fd5b039e195a0d9ea2fc9fc4a",
+    "lab/runs/B2/cross-640-8.png": "84197023de405a84b30cfbac0d87bc77ee9127f4705e2fc70daea0e289d0bba8",
+    "lab/runs/B2/cross-960-16.png": "1105189280c85fb2b8d18b5e45161c180abfa27cd49fe9909949a92241cf7021",
+    "lab/runs/B2/hero-640-8.png": "adb943aea15bfc85b43d15b7a8a8d20db58df98ae8827e37feb7b5bee2585fe3",
+    "lab/runs/B2/hero-960-16.png": "51f9669ec322d71ef99e1df710593d9d6b0c4a7ea4ad2206171891021e9cc6cb",
+    "lab/runs/B2/inspection.json": "0cbef1b6ec698693544108221b88b3edae2dd14d29b92e896a718b72c96f7388",
+    "lab/runs/B2/manifest.json": "d85b6e94b8b43b649965237606ed700d36d0b795e71eca1d3d7fb3be185e0914",
+    "lab/runs/B2/sky.blend": "01adc5e91fdcf577a9ab302e6f2309cadbe560a5b53b3151350131851a308525",
+    "lab/runs/B3/arc-960-18.png": "11311754978ccc6c950a46b05f143fbb22d32172a16699ef9610246155fc2a89",
+    "lab/runs/B3/cross-1280-32.png": "00a7b217a489b9261faa2519a9395232a3e4b550c166c69da4b2aca5a9dd317b",
+    "lab/runs/B3/cross-640-10.png": "83ea2c7e4738c223a59f57a5733769f652e554dc385d2d4f9fcfeaf0b4dbf31f",
+    "lab/runs/B3/factor-00-cross.png": "8b3b459dd1381faa6a25273eb3f7e16dff67dffa925e7388163e4f0ed1a6c6e5",
+    "lab/runs/B3/factor-00-hero.png": "1767e35ec0fc3855429ce208a0c967ca683cdc027f0cbc4693e6f781567a9edf",
+    "lab/runs/B3/factor-01-cross.png": "54d409f83f848b953a27b2f873f0b7da212d349d1a9b8c26824ca2d8ac3527c7",
+    "lab/runs/B3/factor-01-hero.png": "b62495d1168eeb36ebe3280223d4863e4c178703f5e70c5b84ac0f1339dfcc7e",
+    "lab/runs/B3/factor-10-cross.png": "c00f218887734858a14351e321f19a6025b9c0c9e1db2b417e6bf5a804420b61",
+    "lab/runs/B3/factor-10-hero.png": "84a422aae4e5e1cd2c2c3892320d17681bfb86a6ea81f9c901eb50df9de3146a",
+    "lab/runs/B3/factor-11-cross.png": "8ab0b801f593234fbcc9b3099453b398b75663abc5f6dc7ece9ff6c66cab199e",
+    "lab/runs/B3/factor-11-hero.png": "38c4deedd51f6a6574fc62312beed81f4af9d0a6c59ed5c9efed9adf7253355c",
+    "lab/runs/B3/garden-960-18.png": "b4e9a6766fbe90191764f3640a293eebe346adf252a34b49a7570677f30fc9e4",
+    "lab/runs/B3/hero-1280-32.png": "3df0ec4e094895b0bd693e32ca8aa15588620f1406a5ed516702d43819fdc62f",
+    "lab/runs/B3/hero-640-10.png": "6e812e2ec1326560669f9b2cc864c4710d8218ea86076e8274f1a593f9859b44",
+    "lab/runs/B3/inspection.json": "58768b910bed338e657d9a329966d2fa7a741b9741460a5f2964cc67548d0fa4",
+    "lab/runs/B3/manifest.json": "4398f1853d6eb23ee51261dfd212839e13451681d94ab06ce91a40cf60a87734",
+    "lab/runs/B3/sky.blend": "83cd8bdf0b69b010abc9378cf71eb6c67ead7f842f136d1769c7d16203eb0ec7",
+    "lab/runs/B3/src/air.py": "94d6c8a5665ebc924db0421c2754008977f7dd689aea32aed80eedab4b107bff",
+    "lab/runs/C0/arc-960-18.png": "3807b5bd4745b9f9fe00a938076a9d3b320a8e94203d8844e4327138923765c2",
+    "lab/runs/C0/cross-1280-32.png": "d0302d079e2500da247bf36c8e0d20e4bcba257b83ae25f47b30ccfdda1e1f3d",
+    "lab/runs/C0/cross-640-10.png": "0d3048bbcaf263f426b171234ba41933311398e1784d36b7946bedfc3d98db45",
+    "lab/runs/C0/hero-1280-32.png": "cc8a334f990acf69c1217250c00263e1517b7450dd336dec6e1af571ced7c4a2",
+    "lab/runs/C0/hero-640-10.png": "b8be49192296590d9a74532dc634079fccdf53b75f3e8d29dd65ac7fe533788a",
+    "lab/runs/C0/inspection.json": "1c24e2f82725406c2d0d478cde1ec9da1731f6d8a225393e4541ffa3c0519bcc",
+    "lab/runs/C0/manifest.json": "be766eda33380c039323fdde4e61088b3bda5c7dbec3796adb434e039e2bbacb",
+    "lab/runs/C0/sky.blend": "761a2a67b37221132f8d44ea4eff7a258a4a6a14a0fb838b25b017089bb3bdae",
+    "lab/runs/C1/cross-1280-32.png": "348febdc63f4da01a7f277436a6171020f1e9c5d11d77dba46b5b871c326d394",
+    "lab/runs/C1/cross-640-10.png": "0307261f2e48ca49e4ae265350ea17831215ac3199b61226775a0c52c9dd8419",
+    "lab/runs/C1/garden-960-18.png": "d4d5de317a370e1ba6076452d3b57a777c63a1e0d01c5f2b321ec8dbbe5b4a22",
+    "lab/runs/C1/hero-1280-32.png": "f8622e69ad19840e0ccec7306cc3001566698a42543e4fd96f18916d10837d6f",
+    "lab/runs/C1/hero-640-10.png": "bdb1b1b095594b1b7fa85fdca1df06bcbed8aeb0913daae860968f347b65e75a",
+    "lab/runs/C1/inspection.json": "28583c21e6d70e082c99363a03b442ef070c3ccf4c17099116c87367e67c7a0d",
+    "lab/runs/C1/manifest.json": "42f60ec281dc2e2ac180384ec850cd12adaad8ad899a40c33891ccfa0aaad55e",
+    "lab/runs/C1/sky.blend": "4ad947e6b27cd27ab6304a60efbcd946d653812f7edfbc210c8c134e0cefd01b",
+    "lab/runs/C1/src/garden.py": "99ce9532eb1384630d49ce132bb78e8527fe2fc742757e1b36c1b4aac88f356e",
+    "lab/runs/C2/arc-960-18.png": "c62bc40dc50dac2a1f1a2ec0f39d402d2f5b8445c5514b1925b70a7e005964d0",
+    "lab/runs/C2/cross-1280-32.png": "adc5500b4fa56f4cdbd38f27f45fc0372c4a0482e9840cade95c29f9d8ef9ac9",
+    "lab/runs/C2/cross-640-10.png": "faad72fffdc10eeff19b1619e80749c251cc8a177275d8d2405d19f8058fd736",
+    "lab/runs/C2/garden-960-18.png": "5e1f12cfeca1867117c95a8619524b85040bb0657bf59cc24a55d4290617a048",
+    "lab/runs/C2/hero-1280-32.png": "b7d358f25d2b54fe32fda3cd8b979192061f3d99651afda4d71474a97f571b0a",
+    "lab/runs/C2/hero-640-10.png": "511db9be831c67094f9165d8bbb7ee7e85e245e08204152430ce3b6bdf8e303d",
+    "lab/runs/C2/inspection.json": "bb4e3f6fe6d63c247d7b3ffd67358634f5d4a936841e1bb356111762fb460545",
+    "lab/runs/C2/manifest.json": "05fdcc10edd157815508edede6f7ebf3c7696ac6b6605fefd4f929812c8f4ed8",
+    "lab/runs/C2/sky.blend": "2a2f81f077b4a8573a82b70cb518aa622136fb6410275c4e3bf5191db68ff59e",
+    "lab/runs/C2/src/bridge.py": "43a7e41eda7fb1cc5a215bec12859bcbc53cb4a9820840f4b982405cf356f03d",
+    "lab/runs/C3/arc-960-18.png": "db8e20472073a56d5b8f73a8820e3c4fb0c8b4f71af3ce05e0576593e2056c29",
+    "lab/runs/C3/arrival-960-18.png": "d1eb0f6bec3fc8c080c3c02f9e0048dc59c84eb74248ac31c7b3de118d23fbea",
+    "lab/runs/C3/cross-1280-32.png": "d078573c869770a4eef5be78cea2387d47fa8bd76a78c823711a82e742efba63",
+    "lab/runs/C3/cross-640-10.png": "3a179817577476d28da28df3e3ea7decfeff8deb85f15ed8338331c8dc908f38",
+    "lab/runs/C3/garden-960-18.png": "16241bdeb1b62d019da0e87d5de4ed8927488c6fa69cfb25a8a04a45af648faa",
+    "lab/runs/C3/hero-1280-32.png": "add89bea7e61affc4b5ba8ba14c7afbe8cd01d53df42d3b71aec155692784430",
+    "lab/runs/C3/hero-640-10.png": "4db078929ed420d83f7ae6d8e860d90ce0fa1373a3f2b195db95e49ab426c2ec",
+    "lab/runs/C3/inspection.json": "c27fca0dd4588afd97e56129be55e32f907127ffa1309d5b83ed564a3d264377",
+    "lab/runs/C3/manifest.json": "b0c20145b75ddebbc5a379931a7c6720f31c7214162a99add86c99721d80dfbf",
+    "lab/runs/C3/orbit-960-18.png": "8ec9ca9ea308cb4ce048bc71424f348a99d4109cc0214056ccc7d25099030f9f",
+    "lab/runs/C3/sky.blend": "7765fa9e8f664933dca18380ab059f6feea66dd2b3a0b82788424027506130a3",
+    "lab/runs/C4/arc-960-18.png": "f5bfba169cf1dccd7a9ff45128fb5d4b37a8dbf6688f0d0a3953059531edabbc",
+    "lab/runs/C4/arrival-960-18.png": "25c09c90a55c937a458949964260d6d07b1c2f28efc2223a9d5d385dcfe05186",
+    "lab/runs/C4/cross-1280-32.png": "3b5345b6f34ba87391cd0418609ade7aca7625c11a5ca9f9f02bb25ca88724a1",
+    "lab/runs/C4/cross-640-10.png": "5b5fe5b73d5f7fe1590d5fbcf6fa8d3f1d6ef6a3e77de2e216b113b1f27ac382",
+    "lab/runs/C4/garden-960-18.png": "3fc45c3239739eeba21722ad8e5fa0022b363976ff0efe24c6311d1622b67b5f",
+    "lab/runs/C4/hero-1280-32.png": "dbbbfb93c8de3e92ff4500675d1a1c367dea2f703e09400a7671eb2cf84b9f6b",
+    "lab/runs/C4/hero-1920-64.png": "804f289b9e9a214138a28467ca4f92626b8ddc5199969d33a53259fd701aa76a",
+    "lab/runs/C4/hero-640-10.png": "4302eecdd82f7eb88a5f0717e8c06668d8bc34af346a4d88032677e3c8928f1e",
+    "lab/runs/C4/inspection.json": "540c30dfaa13c213d9da0d1fb3d9e1918d48f562fb3abf99f88d10266ba6dd3a",
+    "lab/runs/C4/manifest.json": "91659ec6992715a720eaedc2b765916f88ec7d9d69fa11b74b6f2d5b7906f9a2",
+    "lab/runs/C4/orbit-960-18.png": "0e8f6d9583a23bf6125978d014f86207622b0285234b8a827bd95589d736300c",
+    "lab/runs/C4/sky.blend": "002b37ed2f3d816007b7e80985c20b00a23638256578f5e4940d5ddf05df9b71",
+    "lab/runs/C4/src/assets/License_Standard.txt": "120710e542c3ebaf83856c4eb55b4a1e680593b39302eba7fdc5d942dfe78c58"
+  }
+}

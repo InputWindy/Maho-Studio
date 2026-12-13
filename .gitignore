@@ -8,3 +8,14 @@ coverage/
 *.bak
 __pycache__/
 *.pyc
+
+# Local training inputs, candidates and generated bundles
+/datasets/baselines/*/raw/
+/datasets/baselines/*/local/
+/datasets/curated/*/records/
+/datasets/splits/*/records/
+/datasets/releases/
+/.local/
+/models/
+/checkpoints/
+/.venv/

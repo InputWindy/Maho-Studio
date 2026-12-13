@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "groupBy": "sharedSource",
+  "trainCandidates": [
+    "sky-tree"
+  ],
+  "validation": [],
+  "test": [],
+  "approvedForTraining": []
+}
