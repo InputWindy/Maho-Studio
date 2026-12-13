@@ -1,8 +1,8 @@
 # Maho Studio
 
-面向算子的通用调度框架。当前分支是新架构脚手架，提供模块边界、插件开发规范和静态检查。调度器和插件尚未实现。
+面向算子的通用调度框架。核心协议 `studio.operator/1.0` 已定稿。仓库提供类型声明、行为约束和静态回归。调度器和后端插件尚未实现。
 
-[架构与依赖方向](docs/PROGRAMMABLE_GAME_PIPELINE_ARCHITECTURE.md) · [插件开发规范](sdk/README.md)
+[核心协议 1.0](docs/CORE_PROTOCOL.md) · [架构与依赖方向](docs/PROGRAMMABLE_GAME_PIPELINE_ARCHITECTURE.md) · [插件开发规范](sdk/README.md)
 
 ## 调度层
 
@@ -34,4 +34,4 @@ npm run check
 npm test
 ```
 
-仅检查源码和仓库结构。无需安装依赖、初始化子模块、启动外部软件或访问资产库。
+检查源码、目录边界、协议基线与互操作示例。无需安装依赖、初始化子模块、启动外部软件或访问资产库。

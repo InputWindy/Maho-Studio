@@ -4,7 +4,7 @@ import { join } from 'node:path';
 export const root = join(import.meta.dirname, '..');
 
 export function* sources() {
-  const formats = '*.{md,json,mjs,js,cjs,py,html,css}';
+  const formats = '*.{md,json,mjs,js,cjs,py,html,css,d.ts}';
   const patterns = [formats, '{docs,src,sdk,plugins,scripts,test}/**/' + formats,
     '.gitattributes', '.gitignore', '.gitmodules', 'LICENSE'];
   const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
