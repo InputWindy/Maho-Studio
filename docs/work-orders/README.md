@@ -1,5 +1,7 @@
 # Studio 3.0 执行工单
 
+**新专项第一份交付是[真实生产记录和复盘报告](../SPECIALTY_DEVELOPMENT.md)。** 派单时列明负责人、真实任务、质量目标和独立评审者。先完成基线作品，再从复盘中分别提出程序任务与训练必要性。不得直接按专业名称分配训练指标。
+
 [架构验收 · 10 项](architecture/README.md)　|　[程序工单包 · 26 单](code/README.md)　|　[小模型监督队列 · 14 单](supervised/README.md)
 
 **两套工单分别管理。** 只把 `code/` 中选定的工单及该目录说明交给实施 Agent。禁止把 `supervised/` 中的任何工作转包。[S01](../S01_LOCAL_TRAINING_20261214.md) 与 [S02](../S02_S14_LOCAL_REVIEW_20261214.md) 已做本地微调，均未上线。S03 至 S14 完成分项筛查或部分迁移检查。可单独转交[程序验收补充](../PROGRAM_ACCEPTANCE_NOTES_20261214.md)。

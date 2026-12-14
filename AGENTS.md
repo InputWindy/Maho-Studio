@@ -3,6 +3,8 @@
 > This file is the entry contract for **every agent and every dispatched executor** (including
 > sub-agents). Read [`docs/PROGRAMMABLE_GAME_PIPELINE_ARCHITECTURE.md`](docs/PROGRAMMABLE_GAME_PIPELINE_ARCHITECTURE.md)
 > before writing your first line of code. There are no "this time it's different" exemptions.
+>
+> **开发专项能力前必读[专项能力开发范式](docs/SPECIALTY_DEVELOPMENT.md)。** 新开与接手的专项均须遵守下方 R0.1。
 
 ---
 
@@ -77,6 +79,13 @@ submodule initialised still runs all 327 tests and every CLI command.
 - "it will be rewritten anyway" as an excuse.
 
 ---
+
+## R0.1　专项能力必须先亲自生产，再复盘，最后决定是否训练
+
+1. 专项负责人先用获准的工具亲自完成多个有实质差异的真实任务，独立复核作品质量。记录操作、判断、耗时、失败和返工。项目探索不受预设算子或评分表限制。
+2. 按[复盘提纲](docs/SPECIALTY_DEVELOPMENT.md)逐项说明哪些交给确定性程序、哪些值得评估小模型、哪些由主创保留。技术分数不得替代艺术验收。缺能力时保留反例并挂起相关步骤。
+3. 提交复盘报告，程序化和训练分别审议。程序化获准后才固化通用算子。先比较免训练方案，训练必要性与范围未经明确批准，不得建设专项训练集、生成监督标签或开训。允许结论为无需训练。
+4. 已经提前设计插件或准备训练的专项，从首个缺失步骤补起。保留探索成果，禁止倒推或补造证据。规则约束专项开发流程，不向调度核心增加领域逻辑。
 
 ## 三、Working method (fixed)
 
