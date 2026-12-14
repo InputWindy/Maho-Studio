@@ -1,0 +1,11 @@
+{
+  "protocol": "studio.operator/1.0",
+  "files": {
+    "docs/CORE_PROTOCOL.md": "sha256:48f5d230ae70814fc1db25ebaf73a28c12bb3599984740dc5cf1864ea5dc01c8",
+    "docs/RUN_SEMANTICS.md": "sha256:9787b2254965600fbddf0b8ab77f696e0a716b44bd515b27d629f2d08390e112",
+    "sdk/PROTOCOL.md": "sha256:bd09fc6f8a3c53de98a150edc97bee271a5cb79bf0022288396cf13928567db8",
+    "sdk/v1.d.ts": "sha256:5f20d94e47094954af3c24dd7d2c13eb9b6a34e48b163087ad3dfe36f7178707",
+    "src/core/protocol-v1.d.ts": "sha256:a07a316926c049dcc7ef27eeb7490e1cd6b22e945a13cfd2a51adf5660fc39a8",
+    "src/runtime/host-v1.d.ts": "sha256:10abe668e8c437b15bd54e14e746b55dae15c653a83d408e928fb2ee61974125"
+  }
+}

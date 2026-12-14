@@ -1,0 +1,23 @@
+{
+  "name": "maho-studio",
+  "version": "3.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Maho Studio operator protocol, SDK and neutral core.",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "exports": {
+    ".": "./sdk/index.mjs",
+    "./sdk": "./sdk/index.mjs",
+    "./sdk/v1": "./sdk/v1.mjs",
+    "./core": "./src/core/index.mjs"
+  },
+  "scripts": {
+    "check": "node scripts/check.mjs",
+    "test": "node scripts/test.mjs",
+    "studio:blender": "node plugins/blender/session/cli.mjs",
+    "test:architecture": "node --test \"test/architecture/**/*.test.mjs\"",
+    "verify:workflow": "node test/acceptance/cli.mjs"
+  }
+}

@@ -113,8 +113,13 @@ submodule initialised still runs all 327 tests and every CLI command.
 
 ```powershell
 npm run check                       # every delivered module parses
-node --test "test/*.test.mjs"       # the full suite; 0 failures, 0 skipped is the only pass
+npm test                            # recursive suite, zero failures, zero skipped, zero empty test files
+npm run verify:workflow -- --out-dir ./Saved/review  # independent native evidence, new directory
 ```
+
+Use Node 24 and set `MAHO_BLENDER_DIR` to the approved Blender installation for full acceptance.
+A blocked tool is not a successful native verification. The [architecture checks](docs/work-orders/architecture/README.md)
+are part of the recursive suite and can also run separately with `npm run test:architecture`.
 
 A change is not done when the tests that cover it pass. It is done when the **whole** suite passes on a
 **fresh clone** — including the delivery inventory, the line-ending check and the banned-suffix sweep.

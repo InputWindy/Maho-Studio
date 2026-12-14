@@ -1,7 +1,7 @@
 # Local outputs and editor files
 Saved/
 .cache/
-coverage/
+/coverage/
 *.log
 *.tmp
 *.swp

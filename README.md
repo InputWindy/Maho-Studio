@@ -2,10 +2,41 @@
 
 **让主创更轻松地把原画做成可编辑的三维场景。** Studio 接管重复操作，把边界明确的工作委派给合适的执行者，并把需要艺术判断的少数问题连同证据交还给主创。
 
-[算子架构设计](docs/PROGRAMMABLE_GAME_PIPELINE_ARCHITECTURE.md) · [训练数据管理](datasets/README.md) · [云桥世界树基线](datasets/baselines/sky-tree/README.md) · [模型数据划分](datasets/splits/groups.json)
+[架构哲学](docs/ARCHITECTURE_PHILOSOPHY.md) · [算子架构设计](docs/PROGRAMMABLE_GAME_PIPELINE_ARCHITECTURE.md) · [训练数据管理](datasets/README.md) · [云桥世界树基线](datasets/baselines/sky-tree/README.md) · [模型数据划分](datasets/splits/groups.json)
 
-> **2026-12-14 · 设计与数据基线**
-> 本分支从干净的工作目录重新开始。现有交付包括架构文档、训练集分类、候选样本与本地原始材料副本。调度器、插件、安装器和训练服务均待实现。3.0 是产品设计版本，沿用 2.0 调度边界，未修改 `studio.operator/1.0` 的冻结语义。旧实现可从 Git 历史查阅。独立的训练环境不改变 Studio 核心零第三方依赖的约束。
+> **2026-12-14 · 首个本地开发者版本**
+> 已整合 26 张程序工单，协议保持 `studio.operator/1.0`。可使用命令行检查原生工程、从配方构建候选，或复跑两套布局的装配、渲染和修复。真实引擎画面对照、模型接管与新作品美术验收仍未完成。下文保留长期设计目标，当前能力范围见[首版集成审计](docs/acceptance/STUDIO_3_INTEGRATION.md)。
+
+## 本地使用
+
+使用 Node 24，仓库无需安装第三方包。原生制作与完整实机验收需要本机 Blender，本轮实测 4.5.13 LTS。将 `MAHO_BLENDER_DIR` 指向已有安装目录。只处理可信工程，每次指定新的输出目录。最小配方与参数见[制作命令说明](docs/acceptance/PRODUCTION.md)。
+
+```powershell
+npm run studio:blender -- --help
+npm run studio:blender -- build --recipe recipe.json --out native-candidate
+npm run studio:blender -- inspect --project native-candidate/scene.blend --out native-inspection
+```
+
+已有工程可以直接使用 `inspect`。它在输出目录写入 `readback.json`，不覆盖原件。复核开发版本时运行以下命令，最后一条使用独立测试布局，生成可离线打开的 `Saved/review/evidence/before-after.html`。
+
+```powershell
+npm run check
+npm run test:architecture
+npm test
+npm run verify:workflow -- --out-dir ./Saved/review
+```
+
+## 长期设计原则
+
+**如果今天所有的 AI 插件都被替换，Studio 仍应守住委托、授权、交付和验收的边界。** 核心维护契约、发现、调度、协调与证据。新需求先在项目中探索，可以独立委托和验收的工作再提炼成算子。插件可以换实现，也可以退出。
+
+下文的场景制作和本地训练是两种具体应用。项目可以只使用确定性程序，也可以组合不同的专业工具与模型。评审新能力时，先读[架构哲学中的分层依据与核心变更问题](docs/ARCHITECTURE_PHILOSOPHY.md)。
+
+## 工单入口
+
+[架构验收](docs/work-orders/architecture/README.md) · [工单总表](docs/work-orders/README.md) · [程序实现工单](docs/work-orders/code/README.md) · [主 Agent 监督的小模型工单](docs/work-orders/supervised/README.md) · [S01 本地训练与验收](docs/S01_LOCAL_TRAINING_20261214.md) · [S02 至 S14 实测](docs/S02_S14_LOCAL_REVIEW_20261214.md)
+
+C 系列可由制作人转交其他 Agent 编写程序。S 系列由本会话主 Agent 逐单监督，禁止转交其他 Agent。每单单独决定是否需要训练。工具实现完成不授予模型训练或上线权限。
 
 ## 第一章　从原画到三维场景的算子架构
 
@@ -94,6 +125,12 @@ flowchart TD
 首个试点是文本任务规划。输入包含自然语言要求、当前可用能力清单、输入修订与权限。模型只输出候选依赖图、待澄清项或能力缺口。宿主验证算子存在、参数合法、依赖无环、必要目标已覆盖、写集获准，才可派发。把未知工具编进计划、遗漏保留项、擅自降低质量都应拦截。
 
 先测未经训练的指令模型。可从 Qwen3-1.7B 级别的小模型开始，按实测决定是否增大规模。推理后端、底座、量化方式和适配器由配置绑定，名称不进入核心契约。视觉任务另验图像输入和目标定位能力。首批数据只够验证记录和评审方式，不能证明模型已具备泛化能力。
+
+#### 接入新 DCC 时先验证迁移
+
+通用模型学习读契约、组织工序和识别缺口。注册表提供当前获准的算子与绑定，插件负责具体 SDK 调用，版本细节从获准的本地资料按需检索。可以先用 Blender 验证规划能力，无需等所有工具安装完毕。
+
+接入新工具时先保持模型权重不变。用 [S13](docs/work-orders/supervised/S13.md) 验证陌生接口的用法与引用，再按 [S14](docs/work-orders/supervised/S14.md) 复核跨工具衔接和旧工具回归。先排除注册、资料、插件与执行环境问题。只有可重复的专项能力缺口才评估独立适配器，并保留可回退的通用基线。
 
 ### 2. 一站式本地环境配置
 
