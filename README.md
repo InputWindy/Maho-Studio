@@ -9,6 +9,8 @@
 
 ## 本地使用
 
+[美术资产取景与修订对照](docs/acceptance/ART_PRODUCTION.md)提供 `npm run studio:review -- --plan plan.json --out review-run`。已有相机可以按名复拍。独立构件可以按各版几何的共同范围自动取景。工具核对机位和固定条件，输出可离线打开的单文件图册与独立证据。
+
 使用 Node 24，仓库无需安装第三方包。原生制作与完整实机验收需要本机 Blender，本轮实测 4.5.13 LTS。将 `MAHO_BLENDER_DIR` 指向已有安装目录。只处理可信工程，每次指定新的输出目录。最小配方与参数见[制作命令说明](docs/acceptance/PRODUCTION.md)。
 
 ```powershell

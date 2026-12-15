@@ -60,6 +60,9 @@ export const MAX_LEVEL_COUNT = 64;
 /** Why a comparison is not valid, or why a run could not produce one. */
 export const FAILURE_CODES = Object.freeze({
   cameraNotFound: 'CameraNotFound',
+  externalDependency: 'ExternalDependency',
+  uncontrolledOutput: 'UncontrolledOutput',
+  unsupportedCamera: 'UnsupportedCamera',
   variableNotApplied: 'VariableNotApplied',
   fixedConditionDrift: 'FixedConditionDrift',
   missingFrame: 'MissingFrame',

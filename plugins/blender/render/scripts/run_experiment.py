@@ -40,8 +40,10 @@ import hashlib
 import json
 import os
 import sys
+import tempfile
 import time
 import traceback
+import zlib
 from datetime import datetime, timezone
 
 import bpy
@@ -276,7 +278,9 @@ def validate_request(request):
     if mode_type not in MODE_TYPES:
         raise ExperimentRefusal("ExperimentRequestInvalid", f"request.modeType must be one of {', '.join(MODE_TYPES)}", stage="LoadRequest")
     required = ["requestVersion", "experimentId", "modeType", "sourceBlendPath", "outputDirectory", "fixedConditions", "cameras"]
-    allowed = list(required)
+    allowed = required + ["requireSelfContained"]
+    if not isinstance(request.get("requireSelfContained", False), bool):
+        raise ExperimentRefusal("ExperimentRequestInvalid", "requireSelfContained must be a boolean", stage="LoadRequest")
     if mode_type == "Render":
         allowed = allowed + ["lockedFixedConditionsObserved", "conditions"]
         required = required + ["lockedFixedConditionsObserved", "conditions"]
@@ -350,6 +354,7 @@ def validate_request(request):
         "experimentId": require_text(request["experimentId"], "request.experimentId", maximum_bytes=128),
         "modeType": mode_type,
         "sourceBlendPath": source_path,
+        "requireSelfContained": request.get("requireSelfContained", False),
         "outputDirectory": output_directory,
         "fixedConditions": fixed_conditions,
         "cameras": normalized_cameras,
@@ -381,7 +386,35 @@ def verify_autoexecution_disabled(stage):
         )
 
 
-def open_source(source_path, stage):
+def verify_isolation(require_self_contained, stage):
+    # Compositor groups are ID blocks in their own right, at every nesting depth.
+    # Reject rather than muting nodes, since mute and links can be animated.
+    trees = [getattr(scene, "compositing_node_group", None) or getattr(scene, "node_tree", None)
+             for scene in bpy.data.scenes]
+    trees.extend(group for group in bpy.data.node_groups if group.type == "COMPOSITING")
+    for tree in trees:
+        if tree and any(node.bl_idname == "CompositorNodeOutputFile" for node in tree.nodes):
+            raise ExperimentRefusal("UncontrolledOutput", "a compositor File Output can write outside the controlled frame", stage=stage)
+    if not require_self_contained:
+        return
+    # Blender's ID path walker skips packed data, unlike a scan of raw
+    # filepath strings. The latter also includes assets in the startup UI.
+    if bpy.data.libraries:
+        raise ExperimentRefusal("ExternalDependency", "linked libraries are not isolated inside the source copy", stage=stage)
+    for image in bpy.data.images:
+        if image.source in {"FILE", "TILED", "SEQUENCE", "MOVIE"} and (
+            image.source in {"SEQUENCE", "MOVIE"} or not image.packed_file or
+            len(image.packed_files) < len(image.tiles) or any(not packed.packed_file.size for packed in image.packed_files)
+        ):
+            raise ExperimentRefusal("ExternalDependency", f"image {image.name!r} is not a self-contained still image", stage=stage)
+    if not hasattr(bpy.data, "file_path_map"):
+        raise ExperimentRefusal("ExternalDependency", "this Blender cannot verify external ID dependencies", stage=stage)
+    for block, paths in bpy.data.file_path_map(include_libraries=True).items():
+        if paths:
+            raise ExperimentRefusal("ExternalDependency", f"{block.bl_rna.identifier} {block.name!r} references an external resource", stage=stage)
+
+
+def open_source(source_path, stage, require_self_contained):
     if not os.path.isfile(source_path):
         raise ExperimentRefusal("SourceMissing", "the isolated source copy is not a readable file", stage=stage)
     bpy.ops.wm.open_mainfile(filepath=source_path, load_ui=False, use_scripts=False)
@@ -391,12 +424,108 @@ def open_source(source_path, stage):
         raise ExperimentRefusal("SourceOpenFailed", "Blender opened a different project than the requested source", stage=stage)
     if len(bpy.data.scenes) == 0:
         raise ExperimentRefusal("SourceOpenFailed", "the project opened without a scene", stage=stage)
+    verify_isolation(require_self_contained, stage)
     return bpy.context.scene
+
+
+def optical_distance(camera, dof):
+    target = dof.focus_object
+    if target is None:
+        return float(dof.focus_distance)
+    transform = target.matrix_world
+    if dof.focus_subtarget:
+        pose = getattr(target, "pose", None)
+        bone = pose.bones.get(dof.focus_subtarget) if pose else None
+        if bone is None:
+            raise ExperimentRefusal("UnsupportedCamera", "cannot resolve the camera's focus bone", stage="Camera")
+        transform = transform @ bone.matrix
+    # Blender DOF uses distance along the optical axis, not range to the
+    # centre of the target. A lateral move on the same focus plane is neutral.
+    axis = camera.matrix_world.col[2].to_3d().normalized()
+    return abs((transform.translation - camera.matrix_world.translation).dot(axis))
+
+
+def depth_of_field(camera):
+    dof = camera.data.dof
+    if not dof.use_dof:
+        return None
+    return {
+        "focusDistance": optical_distance(camera, dof),
+        "apertureFstop": dof.aperture_fstop,
+        "apertureBlades": dof.aperture_blades,
+        "apertureRotation": dof.aperture_rotation if dof.aperture_blades else None,
+        "apertureRatio": dof.aperture_ratio,
+    }
+
+
+def panorama_settings(data):
+    parameters = {
+        "EQUIRECTANGULAR": ["latitude_min", "latitude_max", "longitude_min", "longitude_max"],
+        "EQUIANGULAR_CUBEMAP_FACE": [],
+        "MIRRORBALL": [],
+        "FISHEYE_EQUIDISTANT": ["fisheye_fov"],
+        "FISHEYE_EQUISOLID": ["fisheye_fov", "fisheye_lens", "sensor_width", "sensor_height", "sensor_fit"],
+        "FISHEYE_LENS_POLYNOMIAL": ["fisheye_fov", "sensor_width", "sensor_height", "sensor_fit"] +
+                                  [f"fisheye_polynomial_k{i}" for i in range(5)],
+        "CENTRAL_CYLINDRICAL": ["central_cylindrical_range_u_min", "central_cylindrical_range_u_max",
+                                "central_cylindrical_range_v_min", "central_cylindrical_range_v_max",
+                                "central_cylindrical_radius"],
+    }
+    mode = getattr(data, "panorama_type", None)
+    if mode not in parameters:
+        raise ExperimentRefusal("UnsupportedCamera", "cannot verify the panoramic projection", stage="Camera")
+    return {"panoramaType": mode, **{key: getattr(data, key) for key in parameters[mode]}}
+
+
+def capture_identity(scene, camera):
+    """Describe the effective image, independent of object labels and editor state."""
+    data = camera.data
+    render = scene.render
+    editor = scene.sequence_editor
+    if (data.type not in {"ORTHO", "PERSP", "PANO"} or render.use_multiview or
+            (getattr(render, "use_motion_blur", False) and render.motion_blur_shutter > 0) or
+            (render.use_sequencer and editor and (getattr(editor, "strips", None) or getattr(editor, "sequences", None)))):
+        raise ExperimentRefusal("UnsupportedCamera", "cannot establish a single static projection for this capture", stage="Camera")
+    border = None
+    if render.use_border:
+        border = {
+            "minX": render.border_min_x, "maxX": render.border_max_x,
+            "minY": render.border_min_y, "maxY": render.border_max_y,
+            "crop": bool(render.use_crop_to_border),
+        }
+    # Camera.view_frame uses Blender's native sensor-fit and film-gate rules.
+    # Do not hash inactive lens controls, the local parent transform or scale.
+    gate = ([list(p) for p in data.view_frame(scene=scene)] if data.type != "PANO" else None)
+    return {
+        "identityVersion": 2,
+        "frame": scene.frame_current,
+        "subframe": scene.frame_subframe,
+        "frameTime": scene.frame_current_final,
+        "cameraType": data.type,
+        "pose": [float(a) or 0.0 for row in camera.matrix_world.normalized() for a in row],
+        "imageGate": gate,
+        "clipStart": data.clip_start,
+        "clipEnd": data.clip_end,
+        "shiftX": data.shift_x or 0.0,
+        "shiftY": data.shift_y or 0.0,
+        "orthoScale": data.ortho_scale if data.type == "ORTHO" else None,
+        "lensMm": data.lens if data.type == "PERSP" else None,
+        "panorama": panorama_settings(data) if data.type == "PANO" else None,
+        "depthOfField": depth_of_field(camera),
+        "width": render.resolution_x,
+        "height": render.resolution_y,
+        "percentage": render.resolution_percentage,
+        "pixelAspect": render.pixel_aspect_x / render.pixel_aspect_y,
+        "border": border,
+    }
 
 
 def camera_summary(scene, camera_object):
     data = camera_object.data
+    capture = capture_identity(scene, camera_object)
     summary = {
+        "capture": capture,
+        "cameraDigest": digest_of(capture),
         "name": camera_object.name,
         "dataName": data.name,
         "cameraType": data.type,
@@ -419,13 +548,13 @@ def camera_summary(scene, camera_object):
 def camera_inventory(scene, names):
     summaries = []
     missing = []
+    graph = bpy.context.evaluated_depsgraph_get()
     for name in names:
-        camera_object = bpy.data.objects.get(name)
+        camera_object = scene.objects.get(name)
         if camera_object is None or camera_object.type != "CAMERA":
             missing.append(name)
             continue
-        summary = camera_summary(scene, camera_object)
-        summary["cameraDigest"] = digest_of(summary)
+        summary = camera_summary(graph.scene_eval, camera_object.evaluated_get(graph))
         summaries.append(summary)
     return summaries, missing
 
@@ -521,12 +650,19 @@ def apply_device_requirement(scene, engine_type, required_device):
 
 def apply_fixed_conditions(scene, fixed):
     resolution = fixed["resolution"]
+    # use_stamp controls visible overlays only. Metadata switches such as
+    # use_stamp_filename default to True even when no stamp is drawn.
+    for current in bpy.data.scenes:
+        current.render.use_stamp = False
+        current.render.stamp_note_text = ""
+        current.render.metadata_input = "SCENE"
+        for key in current.render.bl_rna.properties.keys():
+            if key.startswith("use_stamp_"):
+                setattr(current.render, key, False)
     try:
         scene.render.resolution_x = resolution["width"]
         scene.render.resolution_y = resolution["height"]
         scene.render.resolution_percentage = 100
-        scene.render.pixel_aspect_x = 1.0
-        scene.render.pixel_aspect_y = 1.0
         scene.render.engine = fixed["engineType"]
     except (TypeError, ValueError) as error:
         raise ExperimentRefusal("UnsupportedRenderEngine", f"this Blender build refused the render configuration ({error})", stage="FixedConditions")
@@ -792,6 +928,41 @@ def apply_assignment(scene, assignment):
 # ---------------------------------------------------------------------------------------------
 
 
+def write_frame(source, destination):
+    """Publish only image data and standard numeric colour/geometry chunks.
+
+    Blender emits Cycles layer names and timings even without any stamp flags.
+    Copy verified chunks verbatim including all IDAT bytes and their checksums.
+    Never publish the unfiltered render or reinterpret a custom colour profile.
+    """
+    lengths = {b"IHDR": 13, b"IEND": 0, b"cHRM": 32, b"gAMA": 4, b"sRGB": 1, b"sBIT": 4,
+               b"pHYs": 9, b"oFFs": 9, b"cICP": 4, b"mDCV": 24, b"cLLI": 8}
+    filtered = source + ".clean"
+    with open(source, "rb") as reader, open(filtered, "xb") as writer:
+        if reader.read(8) != PNG_SIGNATURE:
+            raise ExperimentRefusal("FrameInvalid", "the render is not a PNG", stage="Render")
+        writer.write(PNG_SIGNATURE)
+        while True:
+            header = reader.read(8)
+            if len(header) != 8:
+                raise ExperimentRefusal("FrameInvalid", "incomplete PNG chunk", stage="Render")
+            size, tag = int.from_bytes(header[:4], "big"), header[4:]
+            body = reader.read(size)
+            checksum = reader.read(4)
+            if (len(body) != size or len(checksum) != 4 or
+                    zlib.crc32(body, zlib.crc32(tag)) != int.from_bytes(checksum, "big")):
+                raise ExperimentRefusal("FrameInvalid", "invalid PNG checksum", stage="Render")
+            if tag == b"IDAT" or lengths.get(tag) == size:
+                writer.write(header)
+                writer.write(body)
+                writer.write(checksum)
+            elif not tag[0] & 32 or tag in lengths or tag in {b"iCCP", b"tRNS"}:
+                raise ExperimentRefusal("FrameInvalid", "unsupported image or colour encoding", stage="Render")
+            if tag == b"IEND":
+                break
+    os.replace(filtered, destination)
+
+
 def inspect_png(path):
     if not os.path.isfile(path):
         return None
@@ -820,13 +991,14 @@ def inspect_png(path):
 def run_inventory(request, report):
     source_path = request["sourceBlendPath"]
     source_sha256 = sha256_file(source_path)
-    scene = open_source(source_path, "Inventory")
+    scene = open_source(source_path, "Inventory", request["requireSelfContained"])
     report["sourceBlendPath"] = source_path
     report["sourceSha256"] = source_sha256
     report["sourceBytes"] = os.path.getsize(source_path)
     report["sceneName"] = scene.name
     report["openedPath"] = bpy.data.filepath
 
+    device = apply_fixed_conditions(scene, request["fixedConditions"])
     names = [camera["name"] for camera in request["cameras"]]
     bpy.context.view_layer.update()
     summaries, missing = camera_inventory(scene, names)
@@ -839,13 +1011,6 @@ def run_inventory(request, report):
         report["statusType"] = "Failed"
         return report
 
-    try:
-        device = apply_fixed_conditions(scene, request["fixedConditions"])
-    except ExperimentRefusal as refusal:
-        report["failures"].extend(refusal.diagnostics)
-        report["statusType"] = "Failed"
-        report["fixedConditionsLockType"] = "Failed"
-        return report
     observed = read_fixed_conditions(scene, request["fixedConditions"])
     drifts = diff_conditions(request["fixedConditions"], observed)
     report["fixedConditionsObserved"] = observed
@@ -897,6 +1062,61 @@ def aborted_condition(condition, code, message, detail_type, condition_key):
     }
 
 
+def render_checked(scene, condition, expected_digest, fixed, locked_fixed):
+    """Read the render dependency graph, not just the state restored afterwards."""
+    name = condition["cameraName"]
+    observations = []
+    drifts = []
+
+    def check(current, phase):
+        camera = current.camera
+        if current.render.use_stamp:
+            drifts.append((phase, "render overlays were re-enabled"))
+        elif camera is None or camera.name != name:
+            drifts.append((phase, "the requested camera was replaced"))
+        elif digest_of(capture_identity(current, camera)) != expected_digest:
+            drifts.append((phase, "camera pose, optics, frame or image gate changed"))
+        else:
+            changed = diff_conditions(locked_fixed, read_fixed_conditions(current, fixed))
+            if changed:
+                drifts.append((phase, f"fixed setting {changed[0]['path']} changed"))
+
+    def on_evaluation(current, graph):
+        if current == scene and graph is not None and graph.mode == "RENDER":
+            # Blender does not propagate Python handler exceptions to the
+            # caller. Keep errors until render returns and refuse that frame.
+            try:
+                check(graph.scene_eval, "RenderEvaluation")
+                observations.append(True)
+            except Exception as error:
+                drifts.append(("RenderEvaluation", f"cannot verify evaluated camera ({error})"))
+
+    def enforce():
+        if drifts:
+            phase, reason = drifts[0]
+            message = f"{phase}: {reason}"
+            diagnostic = failure_entry("FixedConditionDrift", "Camera", name, message,
+                                       detail_type="CameraTransformDrift", condition_key=condition["conditionKey"])
+            raise ExperimentRefusal("FixedConditionDrift", message, stage="Render", diagnostics=[diagnostic])
+
+    bpy.context.view_layer.update()
+    check(bpy.context.evaluated_depsgraph_get().scene_eval, "AfterAssignments")
+    enforce()
+    handlers = bpy.app.handlers.frame_change_post
+    handlers.append(on_evaluation)
+    try:
+        result = bpy.ops.render.render(write_still=True)
+    finally:
+        handlers.remove(on_evaluation)
+    if "FINISHED" not in result:
+        raise ExperimentRefusal("RenderFailed", "Blender did not finish the requested frame", stage="Render")
+    if not observations and not drifts:
+        drifts.append(("RenderEvaluation", "no camera observation was available"))
+    bpy.context.view_layer.update()
+    check(bpy.context.evaluated_depsgraph_get().scene_eval, "AfterRender")
+    enforce()
+
+
 def run_render(request, report):
     source_path = request["sourceBlendPath"]
     source_sha256 = sha256_file(source_path)
@@ -918,7 +1138,7 @@ def run_render(request, report):
             report["failures"].append(failure_entry(code, "Condition", condition_key, f"not rendered: {message}", detail_type=detail_type, condition_key=condition_key))
             continue
         try:
-            scene = open_source(source_path, "Render")
+            scene = open_source(source_path, "Render", request["requireSelfContained"])
             opened_source_sha256 = sha256_file(source_path)
             if report.get("sceneName") is None:
                 report["sceneName"] = scene.name
@@ -929,6 +1149,7 @@ def run_render(request, report):
                     "the isolated source copy changed between conditions; the comparison is not against one baseline",
                     stage="Render",
                 )
+            apply_fixed_conditions(scene, request["fixedConditions"])
             bpy.context.view_layer.update()
             summaries, missing = camera_inventory(scene, declared_camera_names)
             for name in missing:
@@ -963,7 +1184,6 @@ def run_render(request, report):
                 )
                 continue
 
-            apply_fixed_conditions(scene, request["fixedConditions"])
             observed = read_fixed_conditions(scene, request["fixedConditions"])
             drifts = diff_conditions(locked_observed, observed)
             if drifts:
@@ -1032,12 +1252,13 @@ def run_render(request, report):
             frame_directory = os.path.dirname(condition["framePath"])
             if frame_directory and not os.path.isdir(frame_directory):
                 os.makedirs(frame_directory, exist_ok=True)
-            if os.path.exists(condition["framePath"]):
-                os.remove(condition["framePath"])
-            scene.camera = bpy.data.objects[condition["cameraName"]]
-            scene.render.filepath = condition["framePath"]
+            scene.camera = scene.objects[condition["cameraName"]]
             render_started = time.monotonic()
-            bpy.ops.render.render(write_still=True)
+            with tempfile.TemporaryDirectory(dir=frame_directory) as scratch:
+                raw = os.path.join(scratch, "render.png")
+                scene.render.filepath = raw
+                render_checked(scene, condition, expected_camera_digest, request["fixedConditions"], locked_observed)
+                write_frame(raw, condition["framePath"])
             condition_report["renderDurationMs"] = int(round((time.monotonic() - render_started) * 1000))
             frame = inspect_png(condition["framePath"])
             if frame is None:

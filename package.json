@@ -17,6 +17,7 @@
     "check": "node scripts/check.mjs",
     "test": "node scripts/test.mjs",
     "studio:blender": "node plugins/blender/session/cli.mjs",
+    "studio:review": "node tools/art-review/cli.mjs",
     "test:architecture": "node --test \"test/architecture/**/*.test.mjs\"",
     "verify:workflow": "node test/acceptance/cli.mjs"
   }

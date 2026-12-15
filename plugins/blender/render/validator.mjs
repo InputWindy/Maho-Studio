@@ -18,6 +18,7 @@
 
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { crc32 } from 'node:zlib';
 
 import { canonicalDigest, DIGEST_REGEX } from '../../../sdk/index.mjs';
 
@@ -31,6 +32,31 @@ import {
 } from './experiment_schema.mjs';
 
 export const PNG_SIGNATURE = Object.freeze([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+// Only numeric colour/geometry data and the original raster are eligible for
+// review and cache hits. Blender text, EXIF, profiles and opaque ancillary data
+// can carry host paths even when the file digest is accurate.
+const frameChunks = new Map(Object.entries({
+  IHDR: 13, IEND: 0, cHRM: 32, gAMA: 4, sRGB: 1, sBIT: 4,
+  pHYs: 9, oFFs: 9, cICP: 4, mDCV: 24, cLLI: 8,
+}));
+
+function safeFrameChunks(bytes) {
+  let offset = PNG_SIGNATURE.length;
+  let hasPixels = false;
+  while (offset + 12 <= bytes.length) {
+    const size = bytes.readUInt32BE(offset);
+    const tag = bytes.toString('latin1', offset + 4, offset + 8);
+    const end = offset + size + 12;
+    if (end > bytes.length || (offset === 8) !== (tag === 'IHDR')) return false;
+    if (tag === 'IDAT') hasPixels ||= size > 0;
+    else if (frameChunks.get(tag) !== size) return false;
+    if (crc32(bytes.subarray(offset + 4, end - 4)) !== bytes.readUInt32BE(end - 4)) return false;
+    if (tag === 'IEND') return hasPixels && end === bytes.length;
+    offset = end;
+  }
+  return false;
+}
 
 function isPlainObject(value) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -83,6 +109,7 @@ export function readPngSummary(path) {
     colorType: null,
     interlace: null,
     iendPresent: false,
+    safeChunks: false,
   };
   if (typeof path !== 'string' || path.length === 0) return empty;
   let bytes;
@@ -106,7 +133,8 @@ export function readPngSummary(path) {
     interlace = bytes[28];
   }
   const iendPresent = bytes.length >= 12 && bytes.subarray(bytes.length - 8, bytes.length - 4).toString('latin1') === 'IEND';
-  return { exists: true, path, bytes: bytes.length, sha256, pngSignatureValid, width, height, bitDepth, colorType, interlace, iendPresent };
+  const safeChunks = pngSignatureValid && safeFrameChunks(bytes);
+  return { exists: true, path, bytes: bytes.length, sha256, pngSignatureValid, width, height, bitDepth, colorType, interlace, iendPresent, safeChunks };
 }
 
 /**
@@ -126,6 +154,8 @@ export function inspectFrameEvidence(record, expectedResolution) {
   }
   if (!summary.pngSignatureValid) {
     failures.push(failure(FAILURE_CODES.frameInvalid, 'Frame', subject, 'the frame bytes do not start with the PNG signature', { conditionKey }));
+  } else if (!summary.safeChunks) {
+    failures.push(failure(FAILURE_CODES.frameInvalid, 'Frame', subject, 'unsafe PNG metadata or invalid chunk structure', { conditionKey }));
   }
   if (summary.width === null || summary.height === null) {
     failures.push(failure(FAILURE_CODES.frameInvalid, 'Frame', subject, 'the frame bytes carry no readable IHDR header', { conditionKey }));

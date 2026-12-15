@@ -214,6 +214,10 @@ export async function executeRenderExperiment(options = {}) {
   const baseDirectory =
     typeof options.baseDirectory === 'string' && isAbsolute(options.baseDirectory) ? options.baseDirectory : process.cwd();
   const onlyMissing = options.onlyMissing === true;
+  if (options.requireSelfContained !== undefined && typeof options.requireSelfContained !== 'boolean') {
+    throw new TypeError('executeRenderExperiment requires a boolean requireSelfContained option');
+  }
+  const requireSelfContained = options.requireSelfContained === true;
   const commands = [];
   const processResults = [];
   const failures = [];
@@ -377,6 +381,7 @@ export async function executeRenderExperiment(options = {}) {
     requestVersion: EXPERIMENT_REQUEST_VERSION,
     experimentId,
     modeType: STAGE_INVENTORY,
+    requireSelfContained,
     sourceBlendPath: isolatedCopyPath,
     outputDirectory,
     fixedConditions: spec.fixedConditions,
@@ -502,6 +507,7 @@ export async function executeRenderExperiment(options = {}) {
       requestVersion: EXPERIMENT_REQUEST_VERSION,
       experimentId,
       modeType: STAGE_RENDER,
+      requireSelfContained,
       sourceBlendPath: isolatedCopyPath,
       outputDirectory,
       fixedConditions: spec.fixedConditions,

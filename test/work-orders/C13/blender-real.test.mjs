@@ -44,6 +44,7 @@ import {
 } from '../../../plugins/blender/render/index.mjs';
 import {
   differingPixelCount,
+  digestOfBytes,
   digestOfFile,
   meanLuminance,
   readPngFile,
@@ -67,8 +68,8 @@ if (detection.statusType === 'Found') {
 
   before(async () => {
     container = temporaryContainer('real');
-    sceneOne = await buildScene(path.join(container, '场景 一'), controlledSceneRecipe());
-    sceneTwo = await buildScene(path.join(container, '场景 二'), secondSceneRecipe());
+    sceneOne = await buildScene(path.join(container, '场景 一'), withReferencePlane(controlledSceneRecipe()));
+    sceneTwo = await buildScene(path.join(container, '场景 二'), withReferencePlane(secondSceneRecipe()));
     worldScene = installWorld(container, sceneTwo.blendPath);
   });
 
@@ -232,6 +233,16 @@ if (detection.statusType === 'Found') {
     };
   }
 
+  // A fixed emissive floor keeps the silhouette in view even when the two
+  // independent variables turn off every other source of light.
+  function withReferencePlane(recipe) {
+    const floor = recipe.primitives.find(p => p.primitiveType === 'plane');
+    const material = recipe.materials.find(m => m.name === floor.materialNames[0]);
+    material.emissionColor = [1, 1, 1];
+    material.emissionStrength = 0.04;
+    return recipe;
+  }
+
   async function buildScene(directory, recipe) {
     const built = await executeBlenderBuild({ recipe, outputDirectory: directory, blenderPath, timeoutMs: 300000 });
     assert.equal(built.statusType, 'Produced', JSON.stringify(built.lossReport?.entries ?? [], null, 2));
@@ -328,7 +339,31 @@ if (detection.statusType === 'Found') {
       assert.equal(summary.bytes, frame.frameBytes);
     }
     assert.equal(new Set(result.frames.map((frame) => frame.frameSha256)).size, result.frames.length, 'every condition produced distinct pixels');
+    const pixels = result.frames.map(frame => digestOfBytes(readPngFile(frame.framePath).pixels));
+    assert.equal(new Set(pixels).size, result.frames.length, 'the decoded pixel buffers must also be distinct');
   }
+
+  test('real: two different cameras in darkness produce the same image without incidental metadata differences', async () => {
+    for (const [recipe, spec, dark] of [
+      [controlledSceneRecipe(), sceneOneSpec(), '::glowA=false|glowB=false'],
+      [secondSceneRecipe(), sceneTwoSpec(), '::propVisible=false|lampStrength=0'],
+    ]) {
+      const directory = path.join(container, 'unlit', recipe.sceneName);
+      const original = await buildScene(path.join(directory, 'source'), recipe);
+      const result = await executeRenderExperiment({
+        spec: { ...spec, sourceBlendPath: original.blendPath, expectedSourceSha256: original.sha256 },
+        outputDirectory: path.join(directory, 'frames'), blenderPath, timeoutMs: 600000,
+      });
+      assert.equal(result.comparisonValidityType, 'Valid', JSON.stringify(result.failures));
+      const pair = result.frames.filter(frame => frame.conditionKey.endsWith(dark));
+      assert.equal(pair.length, 2);
+      const [left, right] = pair;
+      assert.notEqual(left.cameraDigest, right.cameraDigest);
+      assert.deepEqual(readPngFile(left.framePath).pixels, readPngFile(right.framePath).pixels);
+      assert.equal(left.frameSha256, right.frameSha256);
+      assert.equal(readPngSummary(left.framePath).safeChunks, true);
+    }
+  });
 
   // -----------------------------------------------------------------------------------------
   // Positive case 1: 2 cameras x 2 x 2 = 8 true frames
