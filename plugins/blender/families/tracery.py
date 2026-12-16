@@ -12,6 +12,7 @@ from .contract import validate
 
 FORMS = ('dial', 'twin', 'broken')
 BED = .09
+FULLNESS = (.74, .87, 1.)
 
 
 def ccw(poly):
@@ -157,16 +158,23 @@ def diamond(a,b):
     return [(a,0),(0,b),(-a,0),(0,-b)]
 
 
-def dial(s, count, fullness):
-    n = 4*(count+1)
-    # Keep the interleaved panes inside their sectors as the pitch changes.
-    breadth = fullness * 12/n
-    main = petal((0,0),(.16,.108),(.67,.337),(.96,.269),
+def dial_lancet():
+    return petal((0,0),(.16,.108),(.67,.337),(.96,.269),
                  (1.08,.244),(1.12,.074),(1.21,0),steps=40)
-    drop = petal((0,0),(.13,.032),(.277,.097),(.354,.173),
+
+
+def dial_drop():
+    return petal((0,0),(.13,.032),(.277,.097),(.354,.173),
                  (.42,.134),(.41,.051),(.431,0))
-    s.wheel(ray(n,.5), main, breadth, .046, True)
-    s.wheel(ray(n,1.31,pi/n), drop, breadth, .023, False)
+
+
+def dial_star(s, n, sign):
+    hub = s.boss((0,0),star(n,.459,.297), BED,.118,sign,
+                 [(0,1),(.18,1),(.42,.85),(.43,.64),(.79,.61),(1,.33)])
+    return [hub]
+
+
+def dial_frame(s, n, relief):
     # An annular frieze interrupts the edge profile for the dial markers.
     inner = [(1.785,BED),(1.785,.112),(1.8,.138),(1.823,.147),
              (1.846,.138),(1.859,.112),(1.884,.112),(1.93,.171),(1.93,.19)]
@@ -180,14 +188,22 @@ def dial(s, count, fullness):
             a,b = (.078,.148) if j%n==0 else (.066,.081) if j%4==0 else (.031,.011)
             marks.append(s.boss(loc((0,0)), loc(diamond(a,b))-loc((0,0)),
                                 .19, b*.46+.015, sign))
-        hub = s.boss((0,0),star(n,.459,.297), BED,.118,sign,
-                     [(0,1),(.18,1),(.42,.85),(.43,.64),(.79,.61),(1,.33)])
+        hub = relief(s, n, sign)
         current = s.ring(circle(inner[0][0]), sign*BED)
-        s.skin(current, s.openings[side]+[hub], not side)
+        s.skin(current, s.openings[side]+hub, not side)
         current = s.border(current, inner[1:], circle, sign)
         border = s.ring(circle(outer[0][0]),sign*.19)
         s.skin(border,[current]+marks,not side)
         s.border(border, outer[1:], circle, sign, equator)
+
+
+def dial(s, count, fullness):
+    n = 4*(count+1)
+    # Keep the interleaved panes inside their sectors as the pitch changes.
+    breadth = fullness * 12/n
+    s.wheel(ray(n,.5), dial_lancet(), breadth, .046, True)
+    s.wheel(ray(n,1.31,pi/n), dial_drop(), breadth, .023, False)
+    dial_frame(s, n, dial_star)
 
 
 def arch():
@@ -355,7 +371,11 @@ def emit(put, form, count, shape, scale):
     validate(form, FORMS, count, shape, scale)
     stone = Stone()
     build = dict(dial=dial, twin=twin, broken=broken)[form]
-    build(stone, count, (.74, .87, 1.)[shape-1])
+    build(stone, count, FULLNESS[shape-1])
+    erect(put, form, stone, scale)
+
+
+def erect(put, form, stone, scale):
     points = np.asarray(stone.v)[:, (0, 2, 1)] * (scale, -scale, scale)
     obj = put(form, points.tolist(), stone.f)
     if hasattr(getattr(obj, 'data', None), 'set_sharp_from_angle'):

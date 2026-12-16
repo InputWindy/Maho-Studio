@@ -8,7 +8,13 @@
 
 采用参数化 CAD 的零件族和程序化造型中的形状文法。每类提供有限的结构分支和独立的分级参数。沿用已有精制配方的局部坐标、曲线和剖面算法，改变重复数时重算间距和附属构件位置，姿态变化时共享锚点与变换。在统一的局部空间完成组装，末端整体缩放。项目仍须决定选型、用途、尺寸和视觉验收。范围限于下表，其他形态需要新设计。
 
-## 调用
+## 从 L3 设计单调用五轴圆窗
+
+新族先由主美定边界和新品判据，L3 同步提交可编辑原型和[参数空间设计单](PARAMETER_SPACE.md)。独立复核代表件并经主美审片、复盘获准后，提炼 L4。项目锁定设计单版本与实现修订，批量选参和生成共用同一值域。
+
+从 `families.dial_space` 导入 `DIAL_SPACE`，用 `families.space.validate_batch(DIAL_SPACE, recipes)` 校验整批。再从 `families.dial` 导入 `emit`，对每个完整配方调用 `emit(put, **recipe)`。例如 `emit(put, petals=8, motif='lotus', heart='eye', accent='pearl', fullness=2)`。固定外径，五轴均必填，回调沿用下文约定。按主瓣数和主孔轮廓判重，改变中心、次孔或饱满度可以调整细节。生成后仍须复核实际造型差异。
+
+## 原有统一入口
 
 在 Blender 4.5.13 内将仓库的 `plugins/blender` 加入模块搜索路径，导入 `from families.contract import emit`。调用 `emit(put, familyType, form, count, shape, scale)`，也可直接从对应模块导入 `emit(put, form, count, shape, scale)`。模块导出 `FORMS`。全参数必填。未知族、错误形态、非整数档位、布尔值及越界倍率均报错，不替调用方猜测参数。
 

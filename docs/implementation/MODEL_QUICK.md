@@ -6,6 +6,8 @@
 
 用 `emit(put, familyType, form, count, shape, scale)` 选择窗饰、陈设、花序或山脊。数量和造型各三档，统一倍率 0.25 到 4。见[形态与参数表](FAMILY_OPERATORS.md)。
 
+新族在 L3 同步设计原型与[参数空间](PARAMETER_SPACE.md)。五轴圆窗用 `from families.dial_space import DIAL_SPACE` 取值域，`from families.space import validate_batch` 后调用 `validate_batch(DIAL_SPACE, recipes)`。从 `families.dial` 导入 `emit`，逐件调用 `emit(put, **recipe)`。
+
 ## [沿线成形](model-examples/curve.md) · components.curves / structure.paths
 
 - `sample_curve(path, steps=n, samplingType='arcLength')` 得 n+1 点。默认等参数三次 Bézier，3k+1 控制点，默认 32k 步。折线 `pathType='Polyline'` 仅默认等参数且省略 steps 时保证保留折点。

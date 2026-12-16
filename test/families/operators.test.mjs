@@ -15,7 +15,7 @@ runpy.run_path(sys.argv[-1], run_name="__main__")
 print("FAMILY CHECKS PASSED")
 `;
 
-for (const name of ['contract', 'flowers', 'instruments', 'tracery', 'ridges']) {
+for (const name of ['contract', 'flowers', 'instruments', 'tracery', 'dial', 'ridges', 'space']) {
   test(`Blender checks L4 ${name}`, () => {
     const tool = detectBlenderBinary();
     assert.equal(tool.statusType, 'Found', 'Set MAHO_BLENDER_DIR for Blender 4.5.13');
