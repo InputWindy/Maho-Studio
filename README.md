@@ -9,6 +9,8 @@
 
 ## 本地使用
 
+[资产生产管线](docs/ASSET_PRODUCTION_PIPELINE.md)从风格和原型库查重开始。新族用 L3 设计原型，已有族用本地模型配合 L4 批产，由主美逐件验收后按族归档。
+
 [美术标准资产](art/standards/README.md)收录制作人选定的七类基准。下载仓库后可打开[离线图册](art/standards/index.html)，或用 C16 从 [native](art/standards/native/) 检索已核验的 Blender 集合。
 
 - [原画空间规划](docs/features/concept-to-open-world/USAGE.md)核对图像摘要与人工标注，生成分区计划和可交给 C25 的定宽路线。[远离原点的放样精度](docs/features/concept-to-open-world/C25-PRECISION.md)仍需单独核验。
