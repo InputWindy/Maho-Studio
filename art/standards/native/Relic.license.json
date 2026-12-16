@@ -1,0 +1,13 @@
+{
+  "licenseId": "LocalArtPrototype",
+  "grantedUses": [
+    "LocalPrototype"
+  ],
+  "origin": "Library/windows/Relic.blend",
+  "sourceDigest": "sha256:c35505252dbdf5e4d1f76bb476e0e710f72e9228f9b17797442bc95a0599882d",
+  "assetId": "local.relic",
+  "revision": "1",
+  "collection": "Relic",
+  "digest": "sha256:308daf093862b6d33fb39ad84ebb43aa3f650c11b52fa1ef04df57ec2f5933d5",
+  "scope": "限本地美术原型使用。收录不授予训练、公开分发或商业使用权。"
+}

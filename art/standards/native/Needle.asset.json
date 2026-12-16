@@ -1,0 +1,14 @@
+{
+  "descriptorVersion": 1,
+  "primaryPath": "Needle.blend",
+  "assetName": "local.needle",
+  "formatType": "blend",
+  "tags": [
+    "revision.1",
+    "collection.Needle",
+    "still-life"
+  ],
+  "license": {
+    "recordPath": "Needle.license.json"
+  }
+}

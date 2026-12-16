@@ -1,0 +1,15 @@
+{
+  "descriptorVersion": 1,
+  "primaryPath": "Choir.blend",
+  "assetName": "local.choir",
+  "formatType": "blend",
+  "tags": [
+    "revision.Isle",
+    "collection.Choir",
+    "still-life",
+    "master-material"
+  ],
+  "license": {
+    "recordPath": "Choir.license.json"
+  }
+}

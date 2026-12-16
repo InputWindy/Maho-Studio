@@ -1,0 +1,14 @@
+{
+  "descriptorVersion": 1,
+  "primaryPath": "Silvergneiss.blend",
+  "assetName": "local.silvergneiss",
+  "formatType": "blend",
+  "tags": [
+    "revision.1",
+    "collection.Silvergneiss",
+    "mountain"
+  ],
+  "license": {
+    "recordPath": "Silvergneiss.license.json"
+  }
+}

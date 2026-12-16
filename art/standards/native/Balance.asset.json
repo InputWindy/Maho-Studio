@@ -1,0 +1,14 @@
+{
+  "descriptorVersion": 1,
+  "primaryPath": "Balance.blend",
+  "assetName": "meridian.balance",
+  "formatType": "blend",
+  "tags": [
+    "revision.2",
+    "collection.Balance",
+    "still-life"
+  ],
+  "license": {
+    "recordPath": "Balance.license.json"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "descriptorVersion": 1,
+  "primaryPath": "Azurite.blend",
+  "assetName": "local.azurite",
+  "formatType": "blend",
+  "tags": [
+    "revision.D2",
+    "collection.Azurite",
+    "water"
+  ],
+  "license": {
+    "recordPath": "Azurite.license.json"
+  }
+}

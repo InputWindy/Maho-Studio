@@ -1,0 +1,13 @@
+{
+  "licenseId": "LocalArtPrototype",
+  "grantedUses": [
+    "LocalPrototype"
+  ],
+  "origin": "Library/silver/Silvergneiss.blend",
+  "sourceDigest": "sha256:c50b7d6e4c2d2baa03ee4466b4059d95b4715733d7e8cd223af364d7f923a36a",
+  "assetId": "local.silvergneiss",
+  "revision": "1",
+  "collection": "Silvergneiss",
+  "digest": "sha256:8e1fa3ec825b1285a7c6da0d81a251f9069db065890c43e4c408583dcf2daa05",
+  "scope": "限本地美术原型使用。收录不授予训练、公开分发或商业使用权。"
+}

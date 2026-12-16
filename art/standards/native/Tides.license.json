@@ -1,0 +1,13 @@
+{
+  "licenseId": "LocalArtPrototype",
+  "grantedUses": [
+    "LocalPrototype"
+  ],
+  "origin": "Library/windows/Tides.blend",
+  "sourceDigest": "sha256:609361bc4a0be0a1e8a864330ed4355bb8b23fc26cceac757b767784e80c1659",
+  "assetId": "local.tides",
+  "revision": "1",
+  "collection": "Tides",
+  "digest": "sha256:a3b203911bf788e3f7ceb2832294ae40cb43437a595a15e2f39620be6af33ef7",
+  "scope": "限本地美术原型使用。收录不授予训练、公开分发或商业使用权。"
+}

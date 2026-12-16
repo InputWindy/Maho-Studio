@@ -1,0 +1,14 @@
+{
+  "descriptorVersion": 1,
+  "primaryPath": "Orrery.blend",
+  "assetName": "local.orrery",
+  "formatType": "blend",
+  "tags": [
+    "revision.1",
+    "collection.Orrery",
+    "still-life"
+  ],
+  "license": {
+    "recordPath": "Orrery.license.json"
+  }
+}

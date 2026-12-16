@@ -1,0 +1,14 @@
+{
+  "descriptorVersion": 1,
+  "primaryPath": "Coffer.blend",
+  "assetName": "local.coffer",
+  "formatType": "blend",
+  "tags": [
+    "revision.1",
+    "collection.Coffer",
+    "still-life"
+  ],
+  "license": {
+    "recordPath": "Coffer.license.json"
+  }
+}

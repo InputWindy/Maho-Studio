@@ -1,0 +1,13 @@
+{
+  "licenseId": "LocalArtPrototype",
+  "grantedUses": [
+    "LocalPrototype"
+  ],
+  "origin": "Library/meridian-balance-2/Assets/Balance.blend",
+  "sourceDigest": "sha256:fc65284d14165b9f6929a418812c641376c41e20fde360c93904245f7f75d3e8",
+  "assetId": "meridian.balance",
+  "revision": "2",
+  "collection": "Balance",
+  "digest": "sha256:019ade278cfbd3d7923fbd3f77a077334d946bdb9a6df66ebb9b96caf1dc8e01",
+  "scope": "限本地美术原型使用。收录不授予训练、公开分发或商业使用权。"
+}

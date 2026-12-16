@@ -1,0 +1,50 @@
+[
+  {
+    "asset": "cliff_side",
+    "path": "cliff_side_ao_2k.jpg",
+    "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/cliff_side/cliff_side_ao_2k.jpg",
+    "license": "CC0-1.0",
+    "bytes": 1248581,
+    "sha256": "1eece16c4b89c4acc5e2d3e66cf1b34403e8404f75630df227a854f735c495cd"
+  },
+  {
+    "asset": "cliff_side",
+    "path": "cliff_side_diff_2k.jpg",
+    "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/cliff_side/cliff_side_diff_2k.jpg",
+    "license": "CC0-1.0",
+    "bytes": 3387348,
+    "sha256": "bc6f92d72eb6383ecc3a1094ed9f5b37efb36ccf83cf29699bb5990e6775afee"
+  },
+  {
+    "asset": "cliff_side",
+    "path": "cliff_side_disp_2k.png",
+    "source": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/cliff_side/cliff_side_disp_2k.png",
+    "license": "CC0-1.0",
+    "bytes": 5312142,
+    "sha256": "be974eb7ef5ecb17be1a574c8cadf09d47794983cacc0c27e953bbe47dedfd6f"
+  },
+  {
+    "asset": "rock_face_03",
+    "path": "rock_face_03_ao_2k.jpg",
+    "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rock_face_03/rock_face_03_ao_2k.jpg",
+    "license": "CC0-1.0",
+    "bytes": 2645424,
+    "sha256": "c4fbf883896aed4c787cdca51ebcac40673b1b87d8b7aa35b7714075e0521a94"
+  },
+  {
+    "asset": "rock_face_03",
+    "path": "rock_face_03_diff_2k.jpg",
+    "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rock_face_03/rock_face_03_diff_2k.jpg",
+    "license": "CC0-1.0",
+    "bytes": 3814362,
+    "sha256": "644ee79df7ffbf5f6afc330b64dd3f33794bab8820915fe61ffe0c88ecfd7ece"
+  },
+  {
+    "asset": "rock_face_03",
+    "path": "rock_face_03_disp_2k.png",
+    "source": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/rock_face_03/rock_face_03_disp_2k.png",
+    "license": "CC0-1.0",
+    "bytes": 6047229,
+    "sha256": "3cb398fc7e958c4a1c05428dbdb124da70ac5c62dab0820c1fada48065370d2b"
+  }
+]

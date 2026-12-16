@@ -1,0 +1,14 @@
+{
+  "descriptorVersion": 1,
+  "primaryPath": "Tides.blend",
+  "assetName": "local.tides",
+  "formatType": "blend",
+  "tags": [
+    "revision.1",
+    "collection.Tides",
+    "still-life"
+  ],
+  "license": {
+    "recordPath": "Tides.license.json"
+  }
+}

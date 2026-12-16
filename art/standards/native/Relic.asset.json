@@ -1,0 +1,14 @@
+{
+  "descriptorVersion": 1,
+  "primaryPath": "Relic.blend",
+  "assetName": "local.relic",
+  "formatType": "blend",
+  "tags": [
+    "revision.1",
+    "collection.Relic",
+    "still-life"
+  ],
+  "license": {
+    "recordPath": "Relic.license.json"
+  }
+}

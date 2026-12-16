@@ -1,0 +1,13 @@
+{
+  "licenseId": "LocalArtPrototype",
+  "grantedUses": [
+    "LocalPrototype"
+  ],
+  "origin": "Library/windows/Needle.blend",
+  "sourceDigest": "sha256:09e7d02191c7ba278742707a643b9ddb2a94696d550cfa3299aecc1b66e0e9f5",
+  "assetId": "local.needle",
+  "revision": "1",
+  "collection": "Needle",
+  "digest": "sha256:6d4ae779b09ececed197a9fa1bbc212d387f32852c2e69b991cb733dc62e9ca3",
+  "scope": "限本地美术原型使用。收录不授予训练、公开分发或商业使用权。"
+}

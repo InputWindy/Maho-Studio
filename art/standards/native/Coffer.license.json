@@ -1,0 +1,13 @@
+{
+  "licenseId": "LocalArtPrototype",
+  "grantedUses": [
+    "LocalPrototype"
+  ],
+  "origin": "Library/props/Assets/Coffer.blend",
+  "sourceDigest": "sha256:a3623625cc05836d37390994dca984181d998e34b1133ed3da1ee83dff47132d",
+  "assetId": "local.coffer",
+  "revision": "1",
+  "collection": "Coffer",
+  "digest": "sha256:d10dcc6b153a985200169e13072057c842c2d79dd46c5d7821200821d003950a",
+  "scope": "限本地美术原型使用。收录不授予训练、公开分发或商业使用权。"
+}

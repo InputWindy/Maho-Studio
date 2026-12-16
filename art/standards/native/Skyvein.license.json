@@ -1,0 +1,13 @@
+{
+  "licenseId": "LocalArtPrototype",
+  "grantedUses": [
+    "LocalPrototype"
+  ],
+  "origin": "Library/ivy/Skyvein.blend",
+  "sourceDigest": "sha256:ec7683f2ccf4b4593d03541bab8d04fcf0f75a482c29a01952d6bd3b33b51fd2",
+  "assetId": "local.skyvein",
+  "revision": "A4",
+  "collection": "Skyvein",
+  "digest": "sha256:6c463a7cf2615057cc252afbb4da0daaa4afd87c725b8606797bb5657edff9f4",
+  "scope": "限本地美术原型使用。收录不授予训练、公开分发或商业使用权。"
+}

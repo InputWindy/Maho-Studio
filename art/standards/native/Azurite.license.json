@@ -1,0 +1,13 @@
+{
+  "licenseId": "LocalArtPrototype",
+  "grantedUses": [
+    "LocalPrototype"
+  ],
+  "origin": "Library/azurite/Azurite.blend",
+  "sourceDigest": "sha256:18723e3b7433e73f101ef092fdf4d1bdf51ff1cbde44094763336a83c68bedf3",
+  "assetId": "local.azurite",
+  "revision": "D2",
+  "collection": "Azurite",
+  "digest": "sha256:262c016cb85791801f8d4f392e80d7b5b4f43a8a31e15c8660c7aaa1dfbdea25",
+  "scope": "限本地美术原型使用。收录不授予训练、公开分发或商业使用权。"
+}

@@ -1,0 +1,480 @@
+{
+  "schemaVersion": 1,
+  "scope": "仅限七类选定版本，图中其他物件不自动成为标准单件。",
+  "assets": [
+    {
+      "title": "星潮 · 引星",
+      "assetId": "local.needle",
+      "revision": "1",
+      "collection": "Needle",
+      "path": "native/Needle.blend",
+      "digest": "sha256:6d4ae779b09ececed197a9fa1bbc212d387f32852c2e69b991cb733dc62e9ca3",
+      "origin": "Library/windows/Needle.blend",
+      "sourceDigest": "sha256:09e7d02191c7ba278742707a643b9ddb2a94696d550cfa3299aecc1b66e0e9f5",
+      "objectCount": 242,
+      "meshVerticesIncludingInstances": 5220,
+      "materials": 18,
+      "packedImages": [],
+      "camera": null
+    },
+    {
+      "title": "星潮 · 双潮",
+      "assetId": "local.tides",
+      "revision": "1",
+      "collection": "Tides",
+      "path": "native/Tides.blend",
+      "digest": "sha256:a3b203911bf788e3f7ceb2832294ae40cb43437a595a15e2f39620be6af33ef7",
+      "origin": "Library/windows/Tides.blend",
+      "sourceDigest": "sha256:609361bc4a0be0a1e8a864330ed4355bb8b23fc26cceac757b767784e80c1659",
+      "objectCount": 303,
+      "meshVerticesIncludingInstances": 7785,
+      "materials": 18,
+      "packedImages": [],
+      "camera": null
+    },
+    {
+      "title": "星潮 · 曜轮",
+      "assetId": "local.orrery",
+      "revision": "1",
+      "collection": "Orrery",
+      "path": "native/Orrery.blend",
+      "digest": "sha256:07568707169e6525cbc6ec3ba947d3dd5d78d6155cc1907ce9d70ec7a73bf823",
+      "origin": "Library/windows/Orrery.blend",
+      "sourceDigest": "sha256:44fb37e78f6dc24ffd9d8e49a8455969f2ce370d419b004c84274c3b7cecd4fe",
+      "objectCount": 329,
+      "meshVerticesIncludingInstances": 9618,
+      "materials": 18,
+      "packedImages": [],
+      "camera": null
+    },
+    {
+      "title": "星潮 · 潮痕",
+      "assetId": "local.relic",
+      "revision": "1",
+      "collection": "Relic",
+      "path": "native/Relic.blend",
+      "digest": "sha256:308daf093862b6d33fb39ad84ebb43aa3f650c11b52fa1ef04df57ec2f5933d5",
+      "origin": "Library/windows/Relic.blend",
+      "sourceDigest": "sha256:c35505252dbdf5e4d1f76bb476e0e710f72e9228f9b17797442bc95a0599882d",
+      "objectCount": 390,
+      "meshVerticesIncludingInstances": 60994,
+      "materials": 29,
+      "packedImages": [],
+      "camera": null
+    },
+    {
+      "title": "子午航箱",
+      "assetId": "local.coffer",
+      "revision": "1",
+      "collection": "Coffer",
+      "path": "native/Coffer.blend",
+      "digest": "sha256:d10dcc6b153a985200169e13072057c842c2d79dd46c5d7821200821d003950a",
+      "origin": "Library/props/Assets/Coffer.blend",
+      "sourceDigest": "sha256:a3623625cc05836d37390994dca984181d998e34b1133ed3da1ee83dff47132d",
+      "objectCount": 462,
+      "meshVerticesIncludingInstances": 25323,
+      "materials": 17,
+      "packedImages": [],
+      "camera": null
+    },
+    {
+      "title": "子午星衡",
+      "assetId": "meridian.balance",
+      "revision": "2",
+      "collection": "Balance",
+      "path": "native/Balance.blend",
+      "digest": "sha256:019ade278cfbd3d7923fbd3f77a077334d946bdb9a6df66ebb9b96caf1dc8e01",
+      "origin": "Library/meridian-balance-2/Assets/Balance.blend",
+      "sourceDigest": "sha256:fc65284d14165b9f6929a418812c641376c41e20fde360c93904245f7f75d3e8",
+      "objectCount": 820,
+      "meshVerticesIncludingInstances": 64766,
+      "materials": 16,
+      "packedImages": [],
+      "camera": null
+    },
+    {
+      "title": "遗迹石门与石柱",
+      "assetId": "local.choir",
+      "revision": "Isle",
+      "collection": "Choir",
+      "path": "native/Choir.blend",
+      "digest": "sha256:94aed27d5f70bd003b850d79e21d07bb3e8a2a7003a2ba58c12142dff8861b54",
+      "origin": "SunquillIsle/Delivery/SunquillIsle.blend",
+      "sourceDigest": "sha256:8002070cae4df316c3740c7d6014b598a0d51a65149978cfe6089c895fde70b2",
+      "objectCount": 6,
+      "meshVerticesIncludingInstances": 10632,
+      "materials": 15,
+      "packedImages": [
+        {
+          "name": "cliff_side_ao_2k.jpg",
+          "digest": "sha256:1eece16c4b89c4acc5e2d3e66cf1b34403e8404f75630df227a854f735c495cd"
+        },
+        {
+          "name": "cliff_side_diff_2k.jpg",
+          "digest": "sha256:bc6f92d72eb6383ecc3a1094ed9f5b37efb36ccf83cf29699bb5990e6775afee"
+        },
+        {
+          "name": "cliff_side_disp_2k.png",
+          "digest": "sha256:be974eb7ef5ecb17be1a574c8cadf09d47794983cacc0c27e953bbe47dedfd6f"
+        },
+        {
+          "name": "Leaf · Chlorophyll",
+          "digest": "sha256:bb1dd70540f4db6ce45614ab5649652502b50732d1aad867221132d7b4e8810a"
+        },
+        {
+          "name": "Leaf · Venation",
+          "digest": "sha256:bea87288688a68fc72634de893794d5d4ef8f7e0c0a9b8e80e5787801f7da169"
+        },
+        {
+          "name": "rock_face_03_ao_2k.jpg",
+          "digest": "sha256:c4fbf883896aed4c787cdca51ebcac40673b1b87d8b7aa35b7714075e0521a94"
+        },
+        {
+          "name": "rock_face_03_diff_2k.jpg",
+          "digest": "sha256:644ee79df7ffbf5f6afc330b64dd3f33794bab8820915fe61ffe0c88ecfd7ece"
+        },
+        {
+          "name": "rock_face_03_disp_2k.png",
+          "digest": "sha256:3cb398fc7e958c4a1c05428dbdb124da70ac5c62dab0820c1fada48065370d2b"
+        }
+      ],
+      "camera": "crest",
+      "groups": [
+        "Isle | Island lithograph",
+        "Isle | Meadow pigments",
+        "Sunquill | Wash and quill",
+        "Sunquill · Blossom",
+        "Sunquill · Braided silk",
+        "Sunquill · Canopy",
+        "Sunquill · Foliage",
+        "Sunquill · Heartwood",
+        "Sunquill · Spring tarn"
+      ],
+      "renderPasses": [
+        "Quill Coverage",
+        "Quill Distance",
+        "Quill Form",
+        "Quill Foliage",
+        "Isle Ground",
+        "Isle Grove",
+        "Isle Range",
+        "Isle Form",
+        "Isle Water",
+        "Isle Trees"
+      ],
+      "compositorNodes": 102
+    },
+    {
+      "title": "天穹常春藤",
+      "assetId": "local.skyvein",
+      "revision": "A4",
+      "collection": "Skyvein",
+      "path": "native/Skyvein.blend",
+      "digest": "sha256:6c463a7cf2615057cc252afbb4da0daaa4afd87c725b8606797bb5657edff9f4",
+      "origin": "Library/ivy/Skyvein.blend",
+      "sourceDigest": "sha256:ec7683f2ccf4b4593d03541bab8d04fcf0f75a482c29a01952d6bd3b33b51fd2",
+      "objectCount": 102,
+      "meshVerticesIncludingInstances": 159261,
+      "materials": 2,
+      "packedImages": [
+        {
+          "name": "Skyvein · Chlorophyll",
+          "digest": "sha256:72dc8f58dfe394e4a8c5b651ae76a083a89a1e7c76f64cd0409249b27b8bdb72"
+        },
+        {
+          "name": "Skyvein · Tissues",
+          "digest": "sha256:ebe1dbc087a88c4f53b38126607882d1a31a5665fa6b09a2239795d462b50bdc"
+        }
+      ],
+      "camera": "face"
+    },
+    {
+      "title": "银脊山",
+      "assetId": "local.silvergneiss",
+      "revision": "1",
+      "collection": "Silvergneiss",
+      "path": "native/Silvergneiss.blend",
+      "digest": "sha256:8e1fa3ec825b1285a7c6da0d81a251f9069db065890c43e4c408583dcf2daa05",
+      "origin": "Library/silver/Silvergneiss.blend",
+      "sourceDigest": "sha256:c50b7d6e4c2d2baa03ee4466b4059d95b4715733d7e8cd223af364d7f923a36a",
+      "objectCount": 1,
+      "meshVerticesIncludingInstances": 1793670,
+      "materials": 2,
+      "packedImages": [
+        {
+          "name": "cliff_side_ao_2k.jpg",
+          "digest": "sha256:1eece16c4b89c4acc5e2d3e66cf1b34403e8404f75630df227a854f735c495cd"
+        },
+        {
+          "name": "cliff_side_diff_2k.jpg",
+          "digest": "sha256:bc6f92d72eb6383ecc3a1094ed9f5b37efb36ccf83cf29699bb5990e6775afee"
+        },
+        {
+          "name": "cliff_side_disp_2k.png",
+          "digest": "sha256:be974eb7ef5ecb17be1a574c8cadf09d47794983cacc0c27e953bbe47dedfd6f"
+        },
+        {
+          "name": "rock_face_03_ao_2k.jpg",
+          "digest": "sha256:c4fbf883896aed4c787cdca51ebcac40673b1b87d8b7aa35b7714075e0521a94"
+        },
+        {
+          "name": "rock_face_03_diff_2k.jpg",
+          "digest": "sha256:644ee79df7ffbf5f6afc330b64dd3f33794bab8820915fe61ffe0c88ecfd7ece"
+        },
+        {
+          "name": "rock_face_03_disp_2k.png",
+          "digest": "sha256:3cb398fc7e958c4a1c05428dbdb124da70ac5c62dab0820c1fada48065370d2b"
+        }
+      ],
+      "camera": "argent"
+    },
+    {
+      "title": "透明蓝水与近岸白沫",
+      "assetId": "local.azurite",
+      "revision": "D2",
+      "collection": "Azurite",
+      "path": "native/Azurite.blend",
+      "digest": "sha256:262c016cb85791801f8d4f392e80d7b5b4f43a8a31e15c8660c7aaa1dfbdea25",
+      "origin": "Library/azurite/Azurite.blend",
+      "sourceDigest": "sha256:18723e3b7433e73f101ef092fdf4d1bdf51ff1cbde44094763336a83c68bedf3",
+      "objectCount": 5,
+      "meshVerticesIncludingInstances": 1961123,
+      "materials": 3,
+      "packedImages": [
+        {
+          "name": "cliff_side_ao_2k.jpg",
+          "digest": "sha256:1eece16c4b89c4acc5e2d3e66cf1b34403e8404f75630df227a854f735c495cd"
+        },
+        {
+          "name": "cliff_side_diff_2k.jpg",
+          "digest": "sha256:bc6f92d72eb6383ecc3a1094ed9f5b37efb36ccf83cf29699bb5990e6775afee"
+        },
+        {
+          "name": "cliff_side_disp_2k.png",
+          "digest": "sha256:be974eb7ef5ecb17be1a574c8cadf09d47794983cacc0c27e953bbe47dedfd6f"
+        },
+        {
+          "name": "rock_face_03_ao_2k.jpg",
+          "digest": "sha256:c4fbf883896aed4c787cdca51ebcac40673b1b87d8b7aa35b7714075e0521a94"
+        },
+        {
+          "name": "rock_face_03_diff_2k.jpg",
+          "digest": "sha256:644ee79df7ffbf5f6afc330b64dd3f33794bab8820915fe61ffe0c88ecfd7ece"
+        },
+        {
+          "name": "rock_face_03_disp_2k.png",
+          "digest": "sha256:3cb398fc7e958c4a1c05428dbdb124da70ac5c62dab0820c1fada48065370d2b"
+        },
+        {
+          "name": "Tide · Littoral distance",
+          "digest": "sha256:2b2f7d9aa149a7646d2df1e83f65f5ca8afe4fb40a7265fdbf81c09da082ca90"
+        },
+        {
+          "name": "Tide · Sun through ripples",
+          "digest": "sha256:fde3e847b4ca6148eebc2ee6c4d43aa15637add5a39bd799ff4ddd55cf7f3fbc"
+        }
+      ],
+      "camera": "glass"
+    },
+    {
+      "title": "日式 JRPG 绘制云片",
+      "assetId": "local.windward",
+      "revision": "Isle",
+      "collection": "Windward",
+      "path": "native/Windward.blend",
+      "digest": "sha256:489e67ddb76d9abaff08b314df454ca4af48c72809cb25d8dbe7d108d1c56c31",
+      "origin": "SunquillIsle/Delivery/SunquillIsle.blend",
+      "sourceDigest": "sha256:8002070cae4df316c3740c7d6014b598a0d51a65149978cfe6089c895fde70b2",
+      "objectCount": 77,
+      "meshVerticesIncludingInstances": 308,
+      "materials": 2,
+      "packedImages": [
+        {
+          "name": "Peaks.png",
+          "digest": "sha256:757d9975d2e0214f7ff5b250ed0b6afcd43a3445a350bc059ffe8281e1eb5810"
+        },
+        {
+          "name": "Tides.png",
+          "digest": "sha256:b9d2a1a4edb3505585bd4b5ac5f40a17f57613d35eecc3004b980d187bba81d4"
+        }
+      ],
+      "camera": "landscape"
+    }
+  ],
+  "plates": [
+    {
+      "title": "星潮 · 引星",
+      "categoryType": "still-life",
+      "path": "plates/Needle.png",
+      "width": 972,
+      "height": 1344,
+      "sha256": "sha256:ec2641d5eef8dfad18f3da3d2d807fddf1214854aa9822115305f77c224e1b33",
+      "source": "Library/windows/Needle.png",
+      "sourceDigest": "sha256:fd7d22bf4b7eba510c01fcc98d2b638f14aa44e9c53b3bd3f4f039843e7f7a7e",
+      "native": "native/Needle.blend"
+    },
+    {
+      "title": "星潮 · 双潮",
+      "categoryType": "still-life",
+      "path": "plates/Tides.png",
+      "width": 972,
+      "height": 1344,
+      "sha256": "sha256:30e278aae97126b11a00509f036110c95d57207906c8907a0da9e1fcb1aaa6be",
+      "source": "Library/windows/Tides.png",
+      "sourceDigest": "sha256:952a6e405fe6342c7189d9da44baef728ca1c29290960a4f2c0f78a7cfb2e006",
+      "native": "native/Tides.blend"
+    },
+    {
+      "title": "星潮 · 曜轮",
+      "categoryType": "still-life",
+      "path": "plates/Orrery.png",
+      "width": 972,
+      "height": 1344,
+      "sha256": "sha256:9682e4ad9229ceaa1ac679c128f03d3f6912bbee2128d7fe7fd0a0b893df50b5",
+      "source": "Library/windows/Orrery.png",
+      "sourceDigest": "sha256:8e074b9e6eebabb72310a01313cc8669ad82c9e1fda715eece685c9b1dc78e43",
+      "native": "native/Orrery.blend"
+    },
+    {
+      "title": "星潮 · 潮痕",
+      "categoryType": "still-life",
+      "path": "plates/Relic.png",
+      "width": 972,
+      "height": 1344,
+      "sha256": "sha256:59eabf12bf6bf226ee14b76c0143f9f805dcec94b8b3212e6225bfbadf7962dc",
+      "source": "Library/windows/Relic.png",
+      "sourceDigest": "sha256:4528270a11247eacf9211e6b078179a2a2b67866d89273566cabdf1277a1cc5c",
+      "native": "native/Relic.blend"
+    },
+    {
+      "title": "子午航箱",
+      "categoryType": "still-life",
+      "path": "plates/Coffer.png",
+      "width": 448,
+      "height": 448,
+      "sha256": "sha256:ef3b00f358ddf9afce15f91d256e2e633583da547876e6bb5c730c1ad22b7b80",
+      "source": "Library/props/Previews/Coffer.png",
+      "sourceDigest": "sha256:bf9d4a08004d745a8aac9ce0a1398bc4ef72d9bc134afea25d2389503cf7a817",
+      "native": "native/Coffer.blend"
+    },
+    {
+      "title": "子午星衡",
+      "categoryType": "still-life",
+      "path": "plates/Balance.png",
+      "width": 1536,
+      "height": 1128,
+      "sha256": "sha256:f8ac20bcd72a20b69c52a861382888ed25d55b1b8bb57d87c8a8fe0cef31a045",
+      "source": "Library/meridian-balance-2/Plates/front-1536.png",
+      "sourceDigest": "sha256:fb26fa0a1eeb5ebdfff3a517a99b55f88ce813878aace6ddaa56ede1bd76a66a",
+      "native": "native/Balance.blend"
+    },
+    {
+      "title": "蓝色有三种重量",
+      "categoryType": "still-life",
+      "path": "plates/Glass.png",
+      "width": 1278,
+      "height": 1428,
+      "sha256": "sha256:7f88e3d985bef59fa14bb3fd5f501325dd7673b97d5c98a8f455c44fecdc087f",
+      "source": "Library/tower/Edition/Glass.png",
+      "sourceDigest": "sha256:b794b039b30e65e99a349259aae15481a8d0e4dce9a5f9e8547313adf60db0e8"
+    },
+    {
+      "title": "遗迹石门与石柱",
+      "categoryType": "still-life",
+      "path": "plates/Choir.png",
+      "width": 1800,
+      "height": 1200,
+      "sha256": "sha256:6f62f83a9ae013036eec9e6ddd97f3774596a7b5d07f7b18aaaa942f2fe0cd12",
+      "source": "Sunquill/Delivery/After/crest-1800.png",
+      "sourceDigest": "sha256:08d638b39fb0e504acebf27b3dfc435e00e6eae927297b7cf2a4eb15bed2fab5",
+      "native": "native/Choir.blend"
+    },
+    {
+      "title": "石板路",
+      "categoryType": "still-life",
+      "path": "plates/Steps.png",
+      "width": 1800,
+      "height": 1200,
+      "sha256": "sha256:5fa3e89ebfcfe6c75174ebf0329ae0cad500440cc1533cd74e7180e69393d2e1",
+      "source": "SunquillIsle/Delivery/After/ascent-1800.png",
+      "sourceDigest": "sha256:2ebf20638a46327e607bb2c25304f34460799f3a9f6404c08a55e11ef9d76d5f",
+      "native": "native/Choir.blend"
+    },
+    {
+      "title": "天穹常春藤",
+      "categoryType": "vegetation",
+      "path": "plates/Skyvein.png",
+      "width": 1800,
+      "height": 1200,
+      "sha256": "sha256:175448ddaebca0397c98893178c99725015d7913ff9457dd17f1a39abb69e754",
+      "source": "Library/ivy/Plates/face-1800.png",
+      "sourceDigest": "sha256:a3de5b6c04bb69b93aa9262ccddc6b37a26df3d392545b0189ca9e06beabf9bf",
+      "native": "native/Skyvein.blend"
+    },
+    {
+      "title": "银脊山",
+      "categoryType": "mountain",
+      "path": "plates/Silvergneiss.png",
+      "width": 1800,
+      "height": 1200,
+      "sha256": "sha256:ece614d6f9fb9051bb7261eecc79cc17cf8b66499b5e89e10e622885b207b043",
+      "source": "Library/silver/After/argent-1800.png",
+      "sourceDigest": "sha256:da1335ed129cc98e6083226fbea0fb052972ca3bdfb20417ba9d37febe8a8229",
+      "native": "native/Silvergneiss.blend"
+    },
+    {
+      "title": "透明蓝水与近岸白沫",
+      "categoryType": "water",
+      "path": "plates/Azurite.png",
+      "width": 1600,
+      "height": 1000,
+      "sha256": "sha256:eead62d9764f8062b71ee9581b09a7362f906430a8ffd9792f5102744bf0794d",
+      "source": "Library/azurite/Plates/glass-1600.png",
+      "sourceDigest": "sha256:eead62d9764f8062b71ee9581b09a7362f906430a8ffd9792f5102744bf0794d",
+      "native": "native/Azurite.blend"
+    },
+    {
+      "title": "近岸碎泡",
+      "categoryType": "water",
+      "path": "plates/Foam.png",
+      "width": 1600,
+      "height": 1000,
+      "sha256": "sha256:e3351eba342263a0b5c6689fc070afde19b58c48273d3596c277c7f00459f249",
+      "source": "Library/azurite/Plates/breaker-1600.png",
+      "sourceDigest": "sha256:e3351eba342263a0b5c6689fc070afde19b58c48273d3596c277c7f00459f249",
+      "native": "native/Azurite.blend"
+    },
+    {
+      "title": "日式 JRPG 绘制云片",
+      "categoryType": "cloud",
+      "path": "plates/Windward.png",
+      "width": 1440,
+      "height": 960,
+      "sha256": "sha256:36fccdddb1e5a0397fde0a88994bfd4f9273d40e23fd08d77d8fbeb21b20b4f4",
+      "source": "IsolatedRender",
+      "sourceDigest": "sha256:e040d49f64c2d5ed764ae8548ec234a9fcb1443e7c729787333114211a12bfe2",
+      "native": "native/Windward.blend"
+    },
+    {
+      "title": "浮空岛原图",
+      "categoryType": "composition",
+      "path": "plates/Island.png",
+      "width": 2880,
+      "height": 1920,
+      "sha256": "sha256:9c81d52217cdbbc10c7c2b2e850d6c0a408b08b5b121c2eaf62b50653e14d529",
+      "source": "ProducerOriginal",
+      "sourceDigest": "sha256:9c81d52217cdbbc10c7c2b2e850d6c0a408b08b5b121c2eaf62b50653e14d529"
+    },
+    {
+      "title": "日式 JRPG 描边与排线",
+      "categoryType": "master-material",
+      "path": "plates/Quill.png",
+      "width": 1800,
+      "height": 1200,
+      "sha256": "sha256:6133a6ee66906a786e6c0d63a2ff1dfff656825d8a6a6af34e7b9706827fc85b",
+      "source": "SunquillIsle/Delivery/After/divide-1800.png",
+      "sourceDigest": "sha256:811fcddc52099e45799edfed13938e0b4a4c22c114c7eda3915e119fe62c623b",
+      "native": "native/Choir.blend"
+    }
+  ]
+}

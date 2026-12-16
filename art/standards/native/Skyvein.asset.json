@@ -1,0 +1,14 @@
+{
+  "descriptorVersion": 1,
+  "primaryPath": "Skyvein.blend",
+  "assetName": "local.skyvein",
+  "formatType": "blend",
+  "tags": [
+    "revision.A4",
+    "collection.Skyvein",
+    "vegetation"
+  ],
+  "license": {
+    "recordPath": "Skyvein.license.json"
+  }
+}

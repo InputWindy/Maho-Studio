@@ -1,0 +1,13 @@
+{
+  "licenseId": "LocalArtPrototype",
+  "grantedUses": [
+    "LocalPrototype"
+  ],
+  "origin": "Library/windows/Orrery.blend",
+  "sourceDigest": "sha256:44fb37e78f6dc24ffd9d8e49a8455969f2ce370d419b004c84274c3b7cecd4fe",
+  "assetId": "local.orrery",
+  "revision": "1",
+  "collection": "Orrery",
+  "digest": "sha256:07568707169e6525cbc6ec3ba947d3dd5d78d6155cc1907ce9d70ec7a73bf823",
+  "scope": "限本地美术原型使用。收录不授予训练、公开分发或商业使用权。"
+}

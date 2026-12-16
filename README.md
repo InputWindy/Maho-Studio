@@ -9,6 +9,8 @@
 
 ## 本地使用
 
+[美术标准资产](art/standards/README.md)收录制作人选定的七类基准。下载仓库后可打开[离线图册](art/standards/index.html)，或用 C16 从 [native](art/standards/native/) 检索已核验的 Blender 集合。
+
 - [原画空间规划](docs/features/concept-to-open-world/USAGE.md)核对图像摘要与人工标注，生成分区计划和可交给 C25 的定宽路线。[远离原点的放样精度](docs/features/concept-to-open-world/C25-PRECISION.md)仍需单独核验。
 - [资产复用规划](docs/implementation/ASSET_REUSE.md)合并相同需求，核对目录来源和授权，记录缺件认领。装配后可[验证父子关系和世界变换](docs/implementation/ASSEMBLY_HIERARCHY.md)。
 - [程序化道具](docs/implementation/PROP_RECIPE.md)从配方构建可编辑候选并独立回读。对现有工程可做[局部材质修订](docs/implementation/MATERIAL_REVISION.md)和[批量复拍](docs/implementation/BATCH_PROOFS.md)。

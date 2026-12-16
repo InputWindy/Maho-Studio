@@ -1,0 +1,14 @@
+{
+  "descriptorVersion": 1,
+  "primaryPath": "Windward.blend",
+  "assetName": "local.windward",
+  "formatType": "blend",
+  "tags": [
+    "revision.Isle",
+    "collection.Windward",
+    "cloud"
+  ],
+  "license": {
+    "recordPath": "Windward.license.json"
+  }
+}
