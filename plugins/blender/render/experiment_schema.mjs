@@ -188,7 +188,7 @@ export function validateFixedConditions(value, path = 'spec.fixedConditions') {
   requirePlainObject(value.colorManagement, `${path}.colorManagement`);
   requireExactKeys(
     value.colorManagement,
-    ['displayDevice', 'viewTransform', 'exposure', 'gamma'],
+    ['displayDevice', 'viewTransform', 'look', 'exposure', 'gamma'],
     ['displayDevice', 'viewTransform'],
     `${path}.colorManagement`,
   );
@@ -227,6 +227,7 @@ export function validateFixedConditions(value, path = 'spec.fixedConditions') {
     colorManagement: {
       displayDevice: requireText(colorManagement.displayDevice, `${path}.colorManagement.displayDevice`, 120),
       viewTransform: requireText(colorManagement.viewTransform, `${path}.colorManagement.viewTransform`, 120),
+      look: colorManagement.look === undefined ? 'None' : requireText(colorManagement.look, `${path}.colorManagement.look`, 120),
       exposure,
       gamma,
     },
@@ -553,7 +554,7 @@ export function frameFileNameFor(condition) {
 
 /** Digest of the pinned half: the identity of "everything except the variables". */
 export function computeFixedConditionsDigest(fixedConditions) {
-  return canonicalDigest(fixedConditions);
+  return canonicalDigest(validateFixedConditions(fixedConditions));
 }
 
 /**

@@ -3,7 +3,7 @@
 This script is executed by a second, independent, read only Blender process:
 
     blender --background --factory-startup --disable-autoexec \\
-            --python read_identity.py -- <project.blend> <identity.json>
+            --python read_identity.py -- <project.blend> <identity.json> <sources.json> <digest>
 
 The assembling process writes `maho_part_id`, `maho_source_object`, `maho_stable_id`,
 `maho_port_id` and `maho_part_container` onto the datablocks it imports. C11's readback
@@ -29,6 +29,7 @@ import traceback
 from datetime import datetime, timezone
 
 import bpy
+from mathutils import Euler, Matrix, Vector
 
 IDENTITY_VERSION = "1.0.0"
 PROP_PART_ID = "maho_part_id"
@@ -131,15 +132,65 @@ def collection_relative_path(root, paths, collection):
 
 
 def parse_arguments(argv):
-    if "--" not in argv:
-        raise IdentityFailure("IdentityArguments", "expected <project.blend> <identity.json> after a -- separator", "Arguments")
-    tail = argv[argv.index("--") + 1 :]
-    if len(tail) != 2:
-        raise IdentityFailure("IdentityArguments", "expected exactly two paths after --: the project and the identity document", "Arguments")
-    return tail[0], tail[1]
+    tail = argv[argv.index("--") + 1 :] if "--" in argv else []
+    if len(tail) != 4:
+        raise IdentityFailure("IdentityArguments", "expected project, receipt, source list and digest", "Arguments")
+    return tail
 
 
-def run(blend_path, output_path):
+def parenting(obj):
+    return {
+        "parentName": obj.parent.name if obj.parent is not None else None,
+        "parentType": obj.parent_type,
+        "parentBone": obj.parent_bone,
+        "parentInverse": [list(row) for row in obj.matrix_parent_inverse],
+    }
+
+
+def source_evidence(path, expected_digest):
+    """Read only host-selected inputs, before the candidate is open."""
+    with open(path, "rb") as handle:
+        data = handle.read()
+    if "sha256:" + hashlib.sha256(data).hexdigest() != expected_digest:
+        raise IdentityFailure("SourceRequestMismatch", "the source list changed before verification")
+    sources = []
+    for part in json.loads(data):
+        part_id = part["partId"]
+        filename = part["absolutePath"]
+        if not os.path.isabs(filename) or not os.path.isfile(filename) or sha256_file(filename) != part["expectedSha256"]:
+            raise IdentityFailure("SourcePartModified", f"cannot confirm sealed bytes of {part_id}")
+        try:
+            bpy.ops.wm.open_mainfile(filepath=filename)
+        except RuntimeError as error:
+            raise IdentityFailure("PartUnreadable", f"cannot open {part_id}: {error}") from error
+        if normalized_path(bpy.data.filepath) != normalized_path(filename):
+            raise IdentityFailure("BlendPathMismatch", f"unexpected open path for {part_id}")
+        if sha256_file(filename) != part["expectedSha256"]:
+            raise IdentityFailure("SourcePartModified", f"part {part_id} changed while opening")
+        unit = bpy.context.scene.unit_settings
+        scale = part["expectedScaleLength"]
+        if unit.system != part["expectedUnitSystem"] or abs(unit.scale_length - scale) > 1e-9 * max(1, abs(scale)):
+            raise IdentityFailure("UnitMismatch", f"source units differ for {part_id}")
+        transform = part["transform"]
+        world = Matrix.LocRotScale(Vector(transform["location"]), Euler(transform["rotationEuler"], "XYZ"), Vector(transform["scale"]))
+        objects = []
+        for obj in sorted(bpy.data.objects, key=lambda entry: entry.name):
+            objects.append({
+                "name": obj.name,
+                "objectType": obj.type,
+                **parenting(obj),
+                "expectedWorldMatrix": matrix_rows(world @ obj.matrix_world),
+            })
+        sources.append({
+            "partId": part_id,
+            "sha256": part["expectedSha256"],
+            "containerWorldMatrix": matrix_rows(world),
+            "objects": objects,
+        })
+    return sources
+
+
+def run(blend_path, output_path, sources_path, sources_digest):
     started_at = time.monotonic()
     if bpy.context.preferences.filepaths.use_scripts_auto_execute:
         raise IdentityFailure(
@@ -154,6 +205,7 @@ def run(blend_path, output_path):
             f"this layer needs Blender {MINIMUM_BLENDER_VERSION[0]}.{MINIMUM_BLENDER_VERSION[1]} or newer; this process is {bpy.app.version_string}",
             "Open",
         )
+    sources = source_evidence(sources_path, sources_digest)
     if not os.path.isfile(blend_path):
         raise IdentityFailure("CorruptBlendFile", "the requested project does not exist", "Open")
     try:
@@ -192,6 +244,7 @@ def run(blend_path, output_path):
             "portId": port_id,
             "portDirection": [round(float(value), 9) for value in direction] if direction is not None else None,
             "partContainer": part_container,
+            **parenting(obj),
             "collectionPaths": sorted({collection_paths.get(collection.name, collection.name) for collection in obj.users_collection}),
             "worldMatrix": matrix_rows(obj.matrix_world),
         }
@@ -280,6 +333,8 @@ def run(blend_path, output_path):
             "lengthUnit": scene.unit_settings.length_unit,
         },
         "objects": entries,
+        "sources": sources,
+        "sourcesDigest": sources_digest,
         "materials": materials,
         "collections": collections,
         "lossReport": {"entries": loss_entries},
@@ -302,8 +357,8 @@ def main():
     argv = list(sys.argv)
     output_path = None
     try:
-        blend_path, output_path = parse_arguments(argv)
-        run(blend_path, output_path)
+        blend_path, output_path, sources_path, sources_digest = parse_arguments(argv)
+        run(blend_path, output_path, sources_path, sources_digest)
     except IdentityFailure as failure:
         document = {
             "identityVersion": IDENTITY_VERSION,

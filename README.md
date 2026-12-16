@@ -9,6 +9,11 @@
 
 ## 本地使用
 
+- [原画空间规划](docs/features/concept-to-open-world/USAGE.md)核对图像摘要与人工标注，生成分区计划和可交给 C25 的定宽路线。[远离原点的放样精度](docs/features/concept-to-open-world/C25-PRECISION.md)仍需单独核验。
+- [资产复用规划](docs/implementation/ASSET_REUSE.md)合并相同需求，核对目录来源和授权，记录缺件认领。装配后可[验证父子关系和世界变换](docs/implementation/ASSEMBLY_HIERARCHY.md)。
+- [程序化道具](docs/implementation/PROP_RECIPE.md)从配方构建可编辑候选并独立回读。对现有工程可做[局部材质修订](docs/implementation/MATERIAL_REVISION.md)和[批量复拍](docs/implementation/BATCH_PROOFS.md)。
+- [算子用量报告](docs/implementation/OPERATOR_TOKEN_HOTSPOTS.md)按委派回合汇总已有日志中的 token 用量。运行 `npm run profile:operators -- --help` 查看参数。
+
 [美术资产取景与修订对照](docs/acceptance/ART_PRODUCTION.md)提供 `npm run studio:review -- --plan plan.json --out review-run`。已有相机可以按名复拍。独立构件可以按各版几何的共同范围自动取景。工具核对机位和固定条件，输出可离线打开的单文件图册与独立证据。
 
 使用 Node 24，仓库无需安装第三方包。原生制作与完整实机验收需要本机 Blender，本轮实测 4.5.13 LTS。将 `MAHO_BLENDER_DIR` 指向已有安装目录。只处理可信工程，每次指定新的输出目录。最小配方与参数见[制作命令说明](docs/acceptance/PRODUCTION.md)。

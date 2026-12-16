@@ -28,11 +28,13 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
 
-import { executeBlenderBuild, detectBlenderBinary } from '../../../plugins/blender/session/index.mjs';
+import { createSceneFixture } from '../../fixtures/blender/scene.mjs';
+import { executeBlenderBuild, buildBlenderCommand, createNodeProcessRunner, detectBlenderBinary } from '../../../plugins/blender/session/index.mjs';
 import {
   assembleAndVerify,
   assembleScene,
   detectAssemblyBlender,
+  partLinearMatrix,
   portWorldPose,
   stableIdOf,
   verifyAssembly,
@@ -326,6 +328,76 @@ if (detection.statusType === 'Found') {
         assert.equal(sourcePart.unchanged, true, `${sourcePart.partId} changed`);
       }
     }
+  });
+
+  test('real: preserve nested transforms and inverses, then independently refuse corrupted graphs', async () => {
+    const transform = { location: [4.5, -3.5, 0.9], rotationEuler: [0.1, 0.36, -0.45], scale: [1.5, 0.8, 1.1] };
+    const sources = new Map();
+    const parts = [];
+    for (const label of ['East', 'West']) {
+      const sample = await createSceneFixture({
+        scriptPath: path.join(import.meta.dirname, 'fixtures/hierarchy.py'),
+        outputDirectory: path.join(container, label), data: { label },
+        expectedObjects: ['Frame', 'Joint', 'Payload'], blenderPath,
+      });
+      sources.set(label, sample);
+      // Leave Payload out of requiredObjects to test full source coverage.
+      parts.push(partDeclaration({
+        label, path: sample.targetPath, sha256: sample.targetSha256, objects: ['Frame'],
+      }, { transform }));
+    }
+    const spec = assemblySpec(parts);
+    const outputDirectory = path.join(container, '父子层级');
+    const result = await assembleAndVerify({ spec, outputDirectory, blenderPath });
+    assert.equal(result.statusType, 'Verified', JSON.stringify(result.verification?.findings));
+    assert.deepEqual(result.assembly.summary.warnings, []);
+    assert.equal(result.correspondenceTable.length, 6);
+    const identity = result.verification.identity;
+    const linear = partLinearMatrix(transform);
+    for (const { partId, sourceObjectName, displayName } of result.correspondenceTable) {
+      const row = identity.objects.find((obj) => obj.name === displayName);
+      const parent = identity.objects.find((obj) => obj.name === row.parentName);
+      assert.equal(parent.partId, partId);
+      if (sourceObjectName === 'Frame') assert.equal(parent.partContainer, true);
+      else assert.equal(parent.sourceObjectName, sourceObjectName === 'Joint' ? 'Frame' : 'Joint');
+      const source = sources.get(partId).readback.objects.find((obj) => obj.name === sourceObjectName);
+      const saved = result.verification.readback.objects.find((obj) => obj.name === displayName);
+      for (let r = 0; r < 3; r++) {
+        for (let c = 0; c < 4; c++) {
+          const offset = c === 3 ? transform.location[r] : 0;
+          const expected = linear[r].reduce((sum, value, i) => sum + value * source.worldMatrix[i][c], offset);
+          assert.ok(Math.abs(expected - saved.worldMatrix[r][c]) < 1e-6);
+        }
+      }
+    }
+    const command = buildBlenderCommand({
+      roleType: 'Build', blenderPath, scriptPath: path.join(import.meta.dirname, 'fixtures/disrupt.py'),
+      arguments: [result.assembly.targetPath],
+    });
+    const run = await createNodeProcessRunner()({ ...command, cwd: outputDirectory, timeoutMs: 300000 });
+    assert.equal(run.exitCode, 0, run.stderr + run.stdout);
+    for (const [fault, code] of [
+      ['detach', 'SourceParentMismatch'],
+      ['cross', 'SourceParentMismatch'],
+      ['drift', 'SourceTransformMismatch'],
+      ['inverse', 'SourceParentInverseMismatch'],
+      ['omit', 'MissingSourceObject'],
+    ]) {
+      const assemblyPath = path.join(outputDirectory, fault + '.blend');
+      const verification = await verifyAssembly({ spec, assemblyPath, blenderPath });
+      assert.equal(verification.statusType, 'Failed', fault);
+      assert.equal(verification.assembly.sha256Verified, true);
+      assert.ok(verification.findings.some((f) => f.code === code && f.subject === 'East::Payload'),
+        fault + ': ' + JSON.stringify(verification.findings));
+      if (fault === 'cross' || fault === 'inverse') assert.deepEqual(verification.failedCodes, [code]);
+    }
+    for (const sample of sources.values()) assert.equal(digestOfFile(sample.targetPath), sample.targetSha256);
+
+    const unauthorized = structuredClone(spec);
+    unauthorized.authorization.allowedPartIds = ['West'];
+    const blocked = await verifyAssembly({ spec: unauthorized, assemblyPath: result.assembly.targetPath, blenderPath });
+    assert.equal(blocked.code, 'PartNotAuthorized');
+    assert.deepEqual(blocked.commands, []);
   });
 
   test('real: a protected part keeps its bytes and is recorded as protected', async () => {

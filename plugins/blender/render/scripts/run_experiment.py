@@ -195,7 +195,7 @@ def validate_fixed_conditions(value, label):
     resolution = require_exact(value["resolution"], ["width", "height"], ["width", "height"], f"{label}.resolution")
     color = require_exact(
         value["colorManagement"],
-        ["displayDevice", "viewTransform", "exposure", "gamma"],
+        ["displayDevice", "viewTransform", "look", "exposure", "gamma"],
         ["displayDevice", "viewTransform", "exposure", "gamma"],
         f"{label}.colorManagement",
     )
@@ -223,6 +223,7 @@ def validate_fixed_conditions(value, label):
         "colorManagement": {
             "displayDevice": require_text(color["displayDevice"], f"{label}.colorManagement.displayDevice", maximum_bytes=120),
             "viewTransform": require_text(color["viewTransform"], f"{label}.colorManagement.viewTransform", maximum_bytes=120),
+            "look": require_text(color.get("look", "None"), f"{label}.colorManagement.look", maximum_bytes=120),
             "exposure": require_number(color["exposure"], f"{label}.colorManagement.exposure"),
             "gamma": require_number(color["gamma"], f"{label}.colorManagement.gamma"),
         },
@@ -648,8 +649,7 @@ def apply_device_requirement(scene, engine_type, required_device):
 # ---------------------------------------------------------------------------------------------
 
 
-def apply_fixed_conditions(scene, fixed):
-    resolution = fixed["resolution"]
+def disable_stamps():
     # use_stamp controls visible overlays only. Metadata switches such as
     # use_stamp_filename default to True even when no stamp is drawn.
     for current in bpy.data.scenes:
@@ -659,6 +659,11 @@ def apply_fixed_conditions(scene, fixed):
         for key in current.render.bl_rna.properties.keys():
             if key.startswith("use_stamp_"):
                 setattr(current.render, key, False)
+
+
+def apply_fixed_conditions(scene, fixed):
+    resolution = fixed["resolution"]
+    disable_stamps()
     try:
         scene.render.resolution_x = resolution["width"]
         scene.render.resolution_y = resolution["height"]
@@ -683,7 +688,8 @@ def apply_fixed_conditions(scene, fixed):
     try:
         scene.display_settings.display_device = color["displayDevice"]
         scene.view_settings.view_transform = color["viewTransform"]
-        scene.view_settings.look = "None"
+        # The available looks depend on the selected OCIO view transform.
+        scene.view_settings.look = color["look"]
         scene.view_settings.exposure = float(color["exposure"])
         scene.view_settings.gamma = float(color["gamma"])
     except (TypeError, ValueError) as error:

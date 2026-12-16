@@ -776,7 +776,12 @@ export async function executeRenderExperiment(options = {}) {
     }
 
     frames.push(frameRecord);
-    conditions.push({ ...frameRecord, statusType: 'Rendered', failureCode: null });
+    conditions.push({
+      ...frameRecord,
+      statusType: 'Rendered',
+      failureCode: null,
+      fixedConditionsObserved: reportCondition.fixedConditionsObserved,
+    });
     renderedCount += 1;
   }
 

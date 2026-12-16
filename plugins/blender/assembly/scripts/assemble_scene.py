@@ -206,7 +206,6 @@ def inventory_of_open_file(part_id):
                 "materialSlotNames": materials,
                 "vertexCount": len(obj.data.vertices) if obj.type == "MESH" and obj.data is not None else None,
                 "polygonCount": len(obj.data.polygons) if obj.type == "MESH" and obj.data is not None else None,
-                "parentName": obj.parent.name if obj.parent is not None else None,
             }
         )
     return {
@@ -387,22 +386,15 @@ def import_part(collection, container, part, inventory, warnings):
     rows = []
     for source_name, obj in zip(source_names, appended):
         collection.objects.link(obj)
-        obj.parent = container
-        obj.matrix_parent_inverse.identity()
+        # Blender remaps parent pointers inside this append. Reparenting a child
+        # discards both the inherited transform and its original inverse.
+        if obj.parent is None:
+            obj.parent = container
+            obj.matrix_parent_inverse.identity()
         obj[PROP_PART_ID] = part_id
         obj[PROP_SOURCE_OBJECT] = source_name
         obj[PROP_STABLE_ID] = f"{part_id}::{source_name}"
         source = inventory_by_name.get(source_name, {})
-        if source.get("parentName") is not None:
-            warnings.append(
-                {
-                    "code": "ParentRelationDropped",
-                    "severityType": "Warning",
-                    "subjectType": "Object",
-                    "subject": f"{part_id}::{source_name}",
-                    "message": f"the object {source_name} was parented to {source['parentName']} in its own project; the assembly parents it to the part container instead",
-                }
-            )
         mark_materials(part_id, obj, source.get("materialSlotNames", []), warnings)
         rows.append(
             {

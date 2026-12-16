@@ -26,8 +26,9 @@
 //      against the *observed* port anchors in the saved file, not against the manifest,
 //      so a part that moved is a conflict rather than a coincidence.
 
-import { existsSync, readFileSync, rmSync } from 'node:fs';
-import { isAbsolute, join, resolve as resolvePath } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, resolve as resolvePath } from 'node:path';
 
 import { canonicalDigest } from '../../../sdk/index.mjs';
 
@@ -47,6 +48,8 @@ import {
   failureMarkerOf,
   invokeAssemblyProcess,
 } from './blender_process.mjs';
+import { inspectAuthorization, inspectDeclaredSealing, inspectDiskSealing } from './assembler.mjs';
+import { hierarchyFindings } from './hierarchy.mjs';
 import { buildAssemblyEvidence, semanticAssemblyDigestOf } from './semantic_digest.mjs';
 
 export const VERIFICATION_VERSION = '1.0.0';
@@ -135,6 +138,16 @@ export async function verifyAssembly(options = {}) {
     resolve: (target, baseDirectory) => (isAbsolute(target) ? target : resolvePath(baseDirectory, target)),
   });
 
+  // verifyAssembly is also a standalone entry point. Authority comes only
+  // from the caller's validated spec, never from the project under test.
+  const gates = [...inspectAuthorization(resolved), ...inspectDeclaredSealing(resolved)];
+  if (gates.length === 0) gates.push(...inspectDiskSealing(resolved.parts));
+  if (gates.length > 0) {
+    return failedResult('Failed', gates[0].code, gates, {
+      assemblyId: spec.assemblyId, specDigest, durationMs: Date.now() - startedAt,
+    });
+  }
+
   // --- the source parts must still be the declared bytes -----------------------------
   const sourceFindings = [];
   const sourceParts = [];
@@ -173,6 +186,12 @@ export async function verifyAssembly(options = {}) {
       );
     }
     sourceParts.push(entry);
+  }
+
+  if (sourceFindings.length > 0) {
+    return failedResult('Failed', sourceFindings[0].code, sourceFindings, {
+      assemblyId: spec.assemblyId, specDigest, sourceParts, durationMs: Date.now() - startedAt,
+    });
   }
 
   const detection = detectAssemblyBlender({ blenderPath: options.blenderPath, environment: options.environment });
@@ -234,18 +253,48 @@ export async function verifyAssembly(options = {}) {
 
   // --- the identity of what was saved ------------------------------------------------
   const identityPath = options.identityPath ?? `${assemblyPath}.identity.json`;
-  rmSync(identityPath, { force: true });
+  // Never unlink a source project or another caller's file on a repeat check.
+  const previous = lstatSync(identityPath, { throwIfNoEntry: false });
+  if (previous) {
+    let prior = null;
+    if (previous.isFile() && previous.nlink === 1) {
+      try {
+        prior = readJsonFile(identityPath);
+      } catch {
+        // Foreign or partial output is retained.
+      }
+    }
+    if (prior?.identityVersion !== '1.0.0' || prior.filePath !== assemblyPath) {
+      return failedResult('Failed', 'IdentityPathInUse', [], {
+        assemblyId: spec.assemblyId, specDigest, sourceParts, readback, readbackPath, commands, processResults,
+        durationMs: Date.now() - startedAt,
+      });
+    }
+    rmSync(identityPath);
+  }
+  const sources = JSON.stringify(resolved.parts.map((part) => ({
+    partId: part.partId, absolutePath: part.absolutePath, expectedSha256: part.expectedSha256,
+    expectedUnitSystem: part.expectedUnitSystem, expectedScaleLength: part.expectedScaleLength, transform: part.transform,
+  })));
+  const sourcesDigest = 'sha256:' + createHash('sha256').update(sources).digest('hex');
+  const sourcesPath = join(dirname(readbackPath), 'sources-' + randomUUID() + '.json');
   const identityCommand = buildAssemblyCommand({
     roleType: 'Identity',
     blenderPath: detection.binaryPath,
     scriptPath: scriptPathOf('Identity'),
-    arguments: [assemblyPath, identityPath],
+    arguments: [assemblyPath, identityPath, sourcesPath, sourcesDigest],
   });
-  const identityInvocation = await invokeAssemblyProcess(runner, identityCommand, {
-    environment: options.environment,
-    timeoutMs: options.identityTimeoutMs ?? DEFAULT_IDENTITY_TIMEOUT_MS,
-    signal: options.signal ?? null,
-  });
+  let identityInvocation;
+  writeFileSync(sourcesPath, sources, { flag: 'wx', mode: 0o600 });
+  try {
+    identityInvocation = await invokeAssemblyProcess(runner, identityCommand, {
+      environment: options.environment,
+      timeoutMs: options.identityTimeoutMs ?? DEFAULT_IDENTITY_TIMEOUT_MS,
+      signal: options.signal ?? null,
+    });
+  } finally {
+    rmSync(sourcesPath, { force: true });
+  }
   commands.push({
     roleType: identityCommand.roleType,
     executablePath: identityCommand.executablePath,
@@ -300,7 +349,7 @@ export async function verifyAssembly(options = {}) {
   }
 
   // --- byte identity across all three views of the same file -------------------------
-  const findings = [...sourceFindings];
+  const findings = [];
   const assemblySha256 = await sha256File(assemblyPath);
   const assemblyBytes = readback.fileBytes ?? 0;
   const byteViews = [
@@ -402,6 +451,7 @@ export async function verifyAssembly(options = {}) {
       findings.push(finding(entry.code, entry.subjectType ?? 'Object', entry.subject ?? assemblyPath, entry.message ?? entry.code));
     }
   }
+  findings.push(...hierarchyFindings(spec, identity, readback, sourcesDigest));
   const semanticAssemblyDigest = semanticAssemblyDigestOf(evidence.semanticDocument);
 
   // --- the producer's correspondence table may not outrun the evidence ---------------

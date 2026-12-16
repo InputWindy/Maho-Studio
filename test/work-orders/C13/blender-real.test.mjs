@@ -438,6 +438,7 @@ if (detection.statusType === 'Found') {
     assert.equal(firstResult.fixedConditionsObserved.engineType, 'CYCLES');
     assert.equal(firstResult.fixedConditionsObserved.deviceType, 'CPU');
     assert.equal(firstResult.fixedConditionsObserved.colorManagement.viewTransform, 'AgX');
+    assert.equal(firstResult.fixedConditionsObserved.colorManagement.look, 'None');
     assert.equal(firstResult.fixedConditionsObserved.fileFormat, 'PNG');
     assert.equal(firstResult.cameras.length, 2);
     for (const frame of firstResult.frames) {
@@ -600,6 +601,37 @@ if (detection.statusType === 'Found') {
   // -----------------------------------------------------------------------------------------
   // Negative case 1: the camera does not exist
   // -----------------------------------------------------------------------------------------
+
+  test('real: a changed look prevents reuse, changes pixels and is read back in the render', async () => {
+    const spec = { ...sceneOneSpec(), variables: [], cameras: [{ name: 'CamFront' }] };
+    const outputDirectory = path.join(container, 'display look');
+    const baseline = await executeRenderExperiment({ spec, outputDirectory, blenderPath });
+    assert.equal(baseline.statusType, 'Completed', JSON.stringify(baseline.failures));
+    const original = readPngFile(baseline.frames[0].framePath);
+    spec.fixedConditions.colorManagement.look = 'AgX - High Contrast';
+    const changed = await executeRenderExperiment({
+      spec: { ...spec, existingFrames: baseline.frames }, outputDirectory, blenderPath, onlyMissing: true,
+    });
+    assert.equal(changed.statusType, 'Completed', JSON.stringify(changed.failures));
+    assert.equal(changed.reusedCount, 0);
+    assert.deepEqual(changed.existingFrameRejections.map(entry => entry.code), ['ExistingFrameFixedConditionsMismatch']);
+    assert.equal(changed.renderedCount, 1);
+    assert.equal(changed.fixedConditionsObserved.colorManagement.look, 'AgX - High Contrast');
+    assert.equal(changed.conditions[0].fixedConditionsObserved.colorManagement.look, 'AgX - High Contrast');
+    assert.notEqual(changed.fixedConditionsDigest, baseline.fixedConditionsDigest);
+    assert.ok(differingPixelCount(original, readPngFile(changed.frames[0].framePath)) > 0);
+  });
+
+  test('real: an incompatible look and view transform are refused at inventory', async () => {
+    const spec = { ...sceneOneSpec(), variables: [] };
+    Object.assign(spec.fixedConditions.colorManagement, { viewTransform: 'Standard', look: 'AgX - High Contrast' });
+    const result = await executeRenderExperiment({ spec, outputDirectory: path.join(container, 'wrong look'), blenderPath });
+    assert.equal(result.statusType, 'Failed');
+    assert.equal(result.comparisonValidityType, 'Invalid');
+    assert.equal(result.frames.length, 0);
+    assert.ok(result.failures.some(entry => entry.code === FAILURE_CODES.fixedConditionLockFailed));
+    assert.equal(digestOfFile(sceneOne.blendPath), sceneOne.sha256);
+  });
 
   test('real: a declared camera that does not exist is CameraNotFound and the comparison is Invalid', async () => {
     const result = await executeRenderExperiment({

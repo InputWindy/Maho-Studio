@@ -94,7 +94,7 @@ function observedFixedConditions(spec) {
     engineType: fixed.engineType,
     deviceType: fixed.deviceType,
     cyclesDevice: 'CPU',
-    colorManagement: { ...fixed.colorManagement, look: 'None' },
+    colorManagement: { ...fixed.colorManagement },
     fileFormat: fixed.fileFormat,
     colorMode: 'RGBA',
     colorDepth: '8',
@@ -428,6 +428,34 @@ test('unit: fixed-condition drift in the frame record is FixedConditionDrift and
   assert.ok(
     audit.failures.some((entry) => entry.code === FAILURE_CODES.fixedConditionDrift && entry.detailType === 'FrameFixedConditionsMismatch'),
   );
+});
+
+test('unit: the optional look is pinned in both the frame identity and the audited observations', () => {
+  const spec = baseSpec({ variables: [] });
+  const plain = computeFixedConditionsDigest(spec.fixedConditions);
+  assert.equal(validateRenderExperimentSpec(spec).fixedConditions.colorManagement.look, 'None');
+  for (const look of ['', ' ', null, 42, ' bad', 'unsafe\nlook']) {
+    spec.fixedConditions.colorManagement.look = look;
+    assert.throws(() => validateRenderExperimentSpec(spec), { code: 'ExperimentSpecText' });
+  }
+  spec.fixedConditions.colorManagement.look = 'None';
+  assert.equal(computeFixedConditionsDigest(spec.fixedConditions), plain);
+  spec.fixedConditions.colorManagement.look = 'Custom display look';
+  assert.notEqual(computeFixedConditionsDigest(spec.fixedConditions), plain);
+  const result = syntheticResult(spec, 'audit-look');
+  assert.equal(auditExperimentResult(result, { spec }).comparisonValidityType, 'Valid');
+  const altered = structuredClone(result);
+  altered.conditions[0].fixedConditionsObserved = structuredClone(result.fixedConditionsObserved);
+  altered.conditions[0].fixedConditionsObserved.colorManagement.look = 'None';
+  const drift = auditExperimentResult(altered, { spec });
+  assert.equal(drift.comparisonValidityType, 'Invalid');
+  assert.ok(drift.failures.some(entry => entry.detailType === 'ConditionFixedConditionsDrift'));
+  delete altered.conditions[0].fixedConditionsObserved;
+  assert.ok(auditExperimentResult(altered, { spec }).failures.some(entry => entry.code === FAILURE_CODES.fixedConditionObservationMissing));
+  delete result.fixedConditionsObserved.colorManagement.look;
+  const missing = auditExperimentResult(result, { spec });
+  assert.equal(missing.comparisonValidityType, 'Invalid');
+  assert.ok(missing.failures.some(entry => entry.subject === 'colorManagement.look'));
 });
 
 test('unit: a resolution that is not the declared one is FixedConditionDrift and Invalid', () => {

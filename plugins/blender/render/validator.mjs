@@ -426,7 +426,12 @@ export function auditExperimentResult(result, options = {}) {
     // 5b. The fixed conditions observed while this condition rendered must be the
     // ones the inventory pinned. A frame rendered under a different state is not
     // comparable even if its own digest looks self-consistent.
-    if (isPlainObject(observedFixed) && isPlainObject(conditionRecord.fixedConditionsObserved)) {
+    if (conditionRecord.executionModeType === 'Rendered' && !isPlainObject(conditionRecord.fixedConditionsObserved)) {
+      addFailure(
+        failure(FAILURE_CODES.fixedConditionObservationMissing, 'FixedCondition', condition.conditionKey,
+          'a newly rendered frame must retain its observed fixed conditions', { conditionKey: condition.conditionKey }),
+      );
+    } else if (isPlainObject(observedFixed) && isPlainObject(conditionRecord.fixedConditionsObserved)) {
       for (const drift of diffFixedConditions(observedFixed, conditionRecord.fixedConditionsObserved)) {
         addFailure(
           failure(
