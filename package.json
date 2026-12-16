@@ -19,6 +19,7 @@
     "studio:blender": "node plugins/blender/session/cli.mjs",
     "profile:operators": "node tools/operator-usage/cli.mjs",
     "studio:review": "node tools/art-review/cli.mjs",
+    "studio:sheets": "node tools/art-review/sheets.mjs",
     "test:architecture": "node --test \"test/architecture/**/*.test.mjs\"",
     "verify:workflow": "node test/acceptance/cli.mjs"
   }

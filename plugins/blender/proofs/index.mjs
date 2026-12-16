@@ -45,7 +45,7 @@ function write(path, value) {
   writeFileSync(path, typeof value === 'string' ? value : JSON.stringify(value, null, 2) + '\n', { flag: 'wx' });
 }
 
-function regular(path) {
+export function regular(path) {
   const stat = lstatSync(path);
   check(stat.isFile() && stat.nlink === 1, 'Expected a regular private file', 'InvalidEvidence');
   return path;
@@ -80,7 +80,7 @@ async function launch(directory, blendPath, executablePath, result) {
     'Blender failed, see logs', 'NativeFailed');
 }
 
-function verifyFrames(directory, report, request) {
+export function verifyFrames(directory, report, request) {
   const { cameras, width, height, samples } = request;
   check(Array.isArray(report.frames) && report.frames.length === cameras.length,
     'Unexpected frame count', 'InvalidEvidence');
