@@ -46,6 +46,13 @@ class Beds:
 
 
 def _saddle(count, shape):
+    rise = (.68, 1., 1.27)[shape-1]
+    # The parent stretches more than the foothills, leaving a broken skyline.
+    heights = [h * (1 + (rise-1)*h/12.52) for h in (12.52, 8.70, 5.73, 4.15, 4.07)]
+    return _beds(count, heights)
+
+
+def _beds(count, heights, *, summit=None, fin_root=1., fin_reach=1., spur_drift=(-.28,.06)):
     beds = Beds()
     stone = beds.stone
     apron = [(0,.28,1),(.36,.77,1),(.62,1,1),(.82,.87,.95),(1,.43,.86)]
@@ -55,13 +62,10 @@ def _saddle(count, shape):
     stone("North", (1.35,1.5,-.72),3.72,2.50,3.2,.18,(-.11,.34),apron,(.09,.06))
 
     axes = []
-    rise = (.68, 1., 1.27)[shape-1]
 
-    def peak(name, foot, widths, height, rot, drift, crown, branches):
+    def peak(name, foot, widths, h, rot, drift, crown, branches):
         x, y = foot
         w, d = widths
-        # The parent stretches more than the foothills, leaving a broken skyline.
-        h = height * (1 + (rise-1)*height/12.52)
         axes.append((x, y, h, drift))
         stone(name, (x,y,.26), w,d,h,rot,drift,crown,(-.71,.24))
         n = branches + (count-2)*max(1, branches//3)
@@ -73,20 +77,21 @@ def _saddle(count, shape):
             r = rng.uniform(.48,.94)
             thickness = rng.uniform(.36,.55)
             t = rng.uniform(.67,.89) if j%2 else rng.uniform(.41,.62)
-            reach = r * rng.uniform(.77,1.03)
+            reach = r * rng.uniform(.77,1.03) * fin_reach
             veer = rng.uniform(-.32,.32)
-            origin = np.array((x,y,.12)) + p * [r*w,r*d,0]
+            origin = np.array((x,y,.12)) + p * [r*w*fin_root,r*d*fin_root,0]
             dest = np.array((x,y)) + p[:2]*[reach*w,reach*d] + t*np.array(drift)
             dest += veer * R[:2,1]
             stone(f"{name}.{j}", origin, thickness*w, thickness*d*rng.uniform(.49,.78),
                   t*h,phase+rng.uniform(-.36,.36),dest-origin[:2],
                   block if j%3 == 1 else knife,(-.57,rng.uniform(-.46,.46)))
 
-    peak("Crown", (-.82,.52), (2.53,2.13), 12.52, .28, (-.5,.3), knife, 12)
-    peak("Shoulder", (3.93,1.04), (1.82,1.72), 8.70, -.42, (.37,-.21), block, 8)
-    peak("Heel", (-4.19,-.28), (1.39,1.64), 5.73, .83, (-.38,.09), knife, 4)
-    peak("Fork", (.32,-1.47), (1.12,1.19), 4.15, -.23, (.24,-.28), knife, 3)
-    peak("Tail", (1.12,2.35), (1.38,1.1), 4.07, .41, (-.51,.06), knife, 3)
+    main, right, left, front, back = heights
+    peak("Crown", (-.82,.52), (2.53,2.13), main, .28, (-.5,.3), summit or knife, 12)
+    peak("Shoulder", (3.93,1.04), (1.82,1.72), right, -.42, (.37,-.21), block, 8)
+    peak("Heel", (-4.19,-.28), (1.39,1.64), left, .83, (-.38,.09), knife, 4)
+    peak("Fork", (.32,-1.47), (1.12,1.19), front, -.23, (.24,spur_drift[0]), knife, 3)
+    peak("Tail", (1.12,2.35), (1.38,1.1), back, .41, (-.51,spur_drift[1]), knife, 3)
     return beds.batch(), axes
 
 
@@ -141,7 +146,7 @@ def _union(points, faces):
         bpy.data.meshes.remove(mesh)
 
 
-def _weather(v):
+def _weather(v, *, shear=-.158, slip=1.):
     x,y,z = v.T
     # Spread the lateral throw across each bed to preserve ordering on steep walls.
     # Broad compression at the foot, aligned slip planes, then narrow talus cuts.
@@ -152,7 +157,7 @@ def _weather(v):
     offset = np.interp(cut,[-3,-1.36,-.34,.47,1.02,1.23,1.9,2.12,3.84,4.12,
         5.55,5.89,6.07,7.82,8.18,8.46,9.82,10.19,11.47,13.82],
         [.26,.06,-.19,.06,.13,-.07,-.11,.05,-.04,.13,.03,.21,.18,.08,-.09,-.12,.04,-.07,.09,-.35])
-    v = displace(v,(.72,.43,0),offset)
+    v = displace(v,(.72,.43,0),offset*slip)
     x,y,z = v.T
     u = x+.075*z+np.interp(z,[-2,.4,3.55,5.04,5.2,7.38,10.16,12.8],[.28,.18,-.09,-.02,-.09,.16,-.12,-.15])
     fluting = np.zeros_like(z)
@@ -161,12 +166,12 @@ def _weather(v):
         fluting += ridge(u-c,w,t)
     v = displace(v,(0,1,0),fluting,falloff(z,.35,2.05))
     x,y,z = v.T
-    v[:,0] += -.158*z+np.interp(y,[-4,-2,-.94,-.32,.28,.71,1.81,3.46],[0,.14,-.13,-.08,.1,-.09,.1,-.16])
+    v[:,0] += shear*z+np.interp(y,[-4,-2,-.94,-.32,.28,.71,1.81,3.46],[0,.14,-.13,-.08,.1,-.09,.1,-.16])
     v[:,2] += np.interp(x,[-7,-5,-3.7,-3,-2.8,-1.62,-.4,.6,2,3,4,6],[0,.25,-.23,-.17,-.27,.26,.08,-.17,.22,-.16,.21,-.1])
     return v
 
 
-def _outcrops(points, faces, axes, density):
+def _outcrops(points, faces, axes, density, *, shear=-.158):
     surface = BVHTree.FromPolygons(points.tolist(), faces)
     cast = np.linalg.norm(np.ptp(points, axis=0))
     beds = Beds()
@@ -187,7 +192,7 @@ def _outcrops(points, faces, axes, density):
             if hit is None or abs(n.z)>.83:
                 continue
             h = r*rng.uniform(1.65,2.74)*reach
-            drift = np.array([-.19*h,.03*h])+u[:2]*rng.uniform(-.23,.45)*r
+            drift = np.array([(shear-.032)*h,.03*h])+u[:2]*rng.uniform(-.23,.45)*r
             anchor = np.array(hit)-np.r_[.5*drift,.5*h]
             stone(f"{name}.{k}",anchor,r*rng.uniform(.73,1.05),r*rng.uniform(.47,.97),h,
                   a+rng.uniform(-.45,.38),drift,plates if k%3!=1 else blades,(-.46,rng.uniform(-.82,.72)))
@@ -199,7 +204,7 @@ def _outcrops(points, faces, axes, density):
             rng = Random(part_seed('bank', i, j))
             t = rng.uniform(.1,.84)
             z = .26+t*h
-            vein(f"Bank.{i}.{j}", x+drift[0]*t-.158*z, y+drift[1]*t, z,
+            vein(f"Bank.{i}.{j}", x+drift[0]*t+shear*z, y+drift[1]*t, z,
                  rng.uniform(-pi,pi), rng.uniform(.21,.48), rng.randint(3,7), rng.uniform(.77,2.14))
     return beds.batch()
 

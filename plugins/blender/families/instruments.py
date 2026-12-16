@@ -129,29 +129,31 @@ def wing(add, name, p, rot, size):
             normal=Y, steps=32, profile=profile), p, rot, False)
 
 
-def _pedestal(add, c):
-    add('Foot | turned bell', turn([(0,0),(.75,0),(.81,.035),(.82,.087),(.79,.11),
+def _pedestal(add, c, *, radius=1., plume=0.):
+    section = [(0,0),(.75,0),(.81,.035),(.82,.087),(.79,.11),
         (.72,.125),(.71,.17),(.74,.188),(.74,.228),(.71,.248),(.60,.26),
         (.52,.276),(.43,.322),(.36,.395),(.33,.45),(.32,.51),(.35,.53),
-        (.35,.56),(.31,.59),(.21,.60),(.19,.64),(.19,.72),(0,.72)],128))
+        (.35,.56),(.31,.59),(.21,.60),(.19,.64),(.19,.72),(0,.72)]
+    add('Foot | turned bell', turn([(r*radius, z) for r, z in section],128))
     for j,(r,z,b) in enumerate([(.78,.107,.017),(.711,.145,.014),(.69,.246,.012),
                                   (.34,.455,.027),(.327,.508,.016)]):
-        add('Foot | molding '+str(j), piping(r,b,b),Z*z)
-    add('Foot | knurl', dial(pearl(.028,.029,12),60,.716,.149))
+        add('Foot | molding '+str(j), piping(r*radius,b,b),Z*z)
+    add('Foot | knurl', dial(pearl(.028,.029,12),60,.716*radius,.149))
+    lift = c[2] - 2.18
     for s in (1,-1):
         a = I if s == 1 else rz(pi)
         label = 'East' if s == 1 else 'West'
         for d in (-1,1):
-            path = [(.28,d*.24,.336),(.70,d*.37,.45),
-                    (1.13,d*.13,.47),(1.175,d*.049,1.27)]
+            path = [(.28*radius,d*.24*radius,.336),(.70*radius,d*.37,.45+lift*.17),
+                    (1.13,d*.13,.47+lift*.60),(1.175,d*.049,1.27+lift)]
             add(label+' bow '+str(d), curve_member(path, radius=[
                 (0,.115),(.28,.074),(.62,.044),(1,.084)],steps=40,
                 normal=Y, profile=ellipse_profile(1,.85,16)), O, a)
-        add(label+' heel', curve_member([(.42,0,.31),(.83,0,.37),
-            (.89,0,1.03),(1.22,0,1.26)],radius=[(0,.106),(.58,.046),(1,.073)]), O, a)
+        add(label+' heel', curve_member([(.42*radius,0,.31),(.83*radius,0,.37+lift*.18),
+            (.89,0,1.03+lift*.68),(1.22,0,1.26+lift)],radius=[(0,.106),(.58,.046),(1,.073)]), O, a)
         node = c + X*s*1.178 - Z*.92
         add(label+' lower bearing', pearl(.138,.158), node, FACE)
-        wing(add, label, c + X*s*1.55, a @ FACE, .77)
+        wing(add, label, c + X*s*1.55, a @ FACE @ rz(plume), .77)
         add(label+' wing mount', pearl(.19,.28), c+X*s*1.53, FACE)
         for d in (-1,1):
             rot = FACE if d == -1 else rx(-pi/2)
@@ -177,11 +179,11 @@ def _meridian(add, c, sectors):
     add('North rose', compass(.29,.113), c+Z*1.482, FACE,False)
 
 
-def _orrery(add, c, sectors, tilt):
+def _orrery(add, c, sectors, tilt, *, planes=(.98, -.80), sun=1.):
     # The spindle and the two colures share the tilted polar axis.
     polar = FACE @ rz(tilt)
-    mer = polar @ rx(.98)
-    orbit = polar @ rx(-.80)
+    mer = polar @ rx(planes[0])
+    orbit = polar @ rx(planes[1])
     add('Pole', turn([(0,-1.64),(.036,-1.64),(.036,1.64),(0,1.64)],24), c, polar@SIDE)
     for d in (-1,1):
         tip = polar@rz(0 if d==1 else pi)@SIDE
@@ -202,9 +204,9 @@ def _orrery(add, c, sectors, tilt):
     add('Lunar track',piping(track,.022,.022),c,orbit)
     for j, (angle, size) in enumerate(((.58, .114), (2.78, .086), (4.57, .059))):
         add('Moon '+str(j), pearl(size, size), c + orbit @ rz(angle) @ X * track)
-    add('Sun | compass',compass(.465,.033,.39),c,FACE@rz(.17),False)
-    add('Sun | sphere',pearl(.239,.239,64),c)
-    add('Sun | girdle',piping(.23,.026,.026),c,equator)
+    add('Sun | compass',compass(.465 * sun**.5,.033,.39),c,FACE@rz(.17),False)
+    add('Sun | sphere',pearl(.239*sun,.239*sun,64),c)
+    add('Sun | girdle',piping(.23*sun,.026,.026),c,equator)
 
 
 def escutcheon(shield):
@@ -247,42 +249,50 @@ def escutcheon(shield):
     return v,f
 
 
-def _coffer(add):
-    add('Hold',brick(1.59,.887,.583,.06),Z*.786,I,False)
+INNER_STRAP = .974
+SPRING = 1.40
+COURSE = .232
+
+
+def _pear_foot(add, suffix, foot):
+    add('Pear foot '+suffix, turn([(0,0),(.124,0),(.153,.027),
+        (.171,.086),(.165,.115),(.14,.171),(0,.171)],32), foot)
+    add('Pear foot cuff '+suffix,piping(.151,.025,.021,40),foot+Z*.142)
+
+
+def _coffer(add, *, dx=0., rows=4, strap=INNER_STRAP, footwork=_pear_foot):
+    dz = COURSE * (rows-4)
+    add('Hold',brick(1.59+dx,.887,.583+dz/2,.06),Z*(.786+dz/2),I,False)
     for j,(a,b,c,h) in enumerate([(1.69,.99,.065,.215),(1.652,.96,.024,.30),
                  (1.645,.954,.032,1.275),(1.68,.98,.031,1.328),
                  (1.639,.949,.035,1.405),(1.67,.982,.018,1.456)]):
-        add('Framing '+str(j),brick(a,b,c,.065),Z*h,I,False)
-    for k in range(4):
-        add('Hull stave '+str(k),brick(1.609,.931,.112,.03),Z*(.437+k*.232),I,False)
+        add('Framing '+str(j),brick(a+dx,b,c,.065),Z*(h if j < 2 else h+dz),I,False)
+    for k in range(rows):
+        add('Hull stave '+str(k),brick(1.609+dx,.931,.112,.03),Z*(.437+k*COURSE),I,False)
+    grip = X*dx + Z*(dz/2)
     for s in (-1,1):
         rot = rz(pi) if s==-1 else I
         for d in (-1,1):
-            foot = np.array([1.431*s,d*.75,0])
-            add('Pear foot '+str((s,d)), turn([(0,0),(.124,0),(.153,.027),
-                (.171,.086),(.165,.115),(.14,.171),(0,.171)],32), foot)
-            add('Pear foot cuff '+str((s,d)),piping(.151,.025,.021,40),foot+Z*.142)
+            footwork(add, str((s,d)), np.array([(1.431+dx)*s,d*.75,0]))
         for j in (-1,1):
-            stud(add,'Handle socket '+str((s,j)),rot@(X*1.626+Y*.395*j+Z*1.02),rot@SIDE,.129)
+            stud(add,'Handle socket '+str((s,j)),rot@(X*1.626+Y*.395*j+Z*1.02+grip),rot@SIDE,.129)
         bail = [(1.704,.395,1.02),(1.945,.395,1.02),(1.91,.427,.595),(1.91,0,.595),
                 (1.91,-.427,.595),(1.945,-.395,1.02),(1.704,-.395,1.02)]
         add('Bail '+str(s),curve_member(bail,radius=[(0,.052),(.30,.043),(.5,.075),
-            (.7,.043),(1,.052)], steps=56,segments=16),O,rot)
+            (.7,.043),(1,.052)], steps=56,segments=16),rot@grip,rot)
         for y in (-.177,.177):
-            add('Bail cuff '+str((s,y)),piping(.067,.013,.022,32),rot@(X*1.91+Y*y+Z*.628),FACE)
+            add('Bail cuff '+str((s,y)),piping(.067,.013,.022,32),rot@(X*1.91+Y*y+Z*.628+grip),FACE)
 
-        x = s*INNER_STRAP
-        add('Pintle '+str(s),sweep([X*(x-.236),X*(x+.236)],.044),Y*.987+Z*1.36)
+        x = s*strap
+        add('Pintle '+str(s),sweep([X*(x-.236),X*(x+.236)],.044),Y*.987+Z*(1.36+dz))
         for j in range(-1,2):
             add('Hinge '+str((s,j)),turn([(0,-.063),(.063,-.063),(.074,-.051),
-              (.074,.051),(.063,.063),(0,.063)],32),X*(x+j*.137)+Y*.995+Z*1.36,SIDE)
+              (.074,.051),(.063,.063),(0,.063)],32),X*(x+j*.137)+Y*.995+Z*(1.36+dz),SIDE)
 
 
-INNER_STRAP = .974
-SPRING = 1.40
-
-
-def _vault(add, rise, staves):
+def _vault(add, rise, staves, *, dx=0., rows=4, strap=INNER_STRAP):
+    dz = COURSE * (rows-4)
+    spring = SPRING + dz
     # All arch sections share the same ellipse center and spring line.
     def arch(a, b, outer, inner=0, start=0, end=pi, n=72, bevel=0):
         t = np.linspace(start, end, n+1)
@@ -291,66 +301,79 @@ def _vault(add, rise, staves):
             points = u*(outer-d)
             if inner:
                 points = np.vstack((points, u[::-1]*(inner+d)))
-            return np.column_stack((np.full(len(points), x), points + [0,SPRING]))
+            return np.column_stack((np.full(len(points), x), points + [0,spring]))
         rings = [section(a,bevel), section(b,bevel)]
         if bevel:
             rings[1:1] = [section(a+bevel,0), section(b-bevel,0)]
         return loft(rings)
 
-    add('Lid',arch(-1.59,1.59,.89),O,I,False)
+    add('Lid',arch(-1.59-dx,1.59+dx,.89),O,I,False)
     for k in range(staves):
         a,b = k*pi/staves,(k+1)*pi/staves
-        add('Lid stave '+str(k), arch(-1.606,1.606,.935,.875,a+.005,b-.005,10),O,I,False)
+        add('Lid stave '+str(k), arch(-1.606-dx,1.606+dx,.935,.875,a+.005,b-.005,10),O,I,False)
     for s in (-1, 1):
         rot = rz(pi) if s == -1 else I
-        add('End hoop '+str(s),arch(1.60,1.684,.978,.837,bevel=.016),O,rot,False)
-        hub = rot @ (X * 1.62 + Z * (SPRING + .423 * rise))
+        add('End hoop '+str(s),arch(1.60+dx,1.684+dx,.978,.837,bevel=.016),O,rot,False)
+        hub = rot @ (X * (1.62+dx) + Z * (spring + .423 * rise))
         add('Fan '+str(s), compass(.43 * rise,.04), hub, rot @ SIDE, False)
         stud(add, 'Fan stud '+str(s), hub + rot @ X * .051, rot @ SIDE, .15)
 
-        for k, (x,w) in enumerate([(1.52,.13),(INNER_STRAP,.079)]):
+        for k, (x,w) in enumerate([(1.52+dx,.13),(strap,.079)]):
             center = s*x
             add('Arch strap '+str((s,k)),arch(center-w,center+w,1,.906,bevel=.015),O,I,False)
-            add('Strap '+str((s,k)),brick(w,.987,.55,.015),X*center+Z*.813,I,False)
+            add('Strap '+str((s,k)),brick(w,.987,.55+dz/2,.015),X*center+Z*(.813+dz/2),I,False)
             for j in (-1,1):
                 line = center+j*(w-.028)
                 add('Strap welt '+str((s,k,j)),arch(line-.012,line+.012,1.014,.989),O,I,False)
-                add('Straight welt '+str((s,k,j)),brick(.013,.999,.513),X*line+Z*.803,I,False)
+                add('Straight welt '+str((s,k,j)),brick(.013,.999,.513+dz/2),X*line+Z*(.803+dz/2),I,False)
             # Keep each rivet round and normal to the elliptic strap.
             for j, angle in enumerate(np.linspace(0, pi, staves-2)):
-                point = X*center + Y*cos(angle) + Z*(SPRING + rise*sin(angle))
+                point = X*center + Y*cos(angle) + Z*(spring + rise*sin(angle))
                 normal = Y*cos(angle) + Z*sin(angle)/rise
                 add('Strap stud '+str((s,k,j)), pearl(.037,.028,16), point, frame(normal, X))
             for j in (-1,1):
-                for z in (.396,.793,1.197):
+                for z in (.396,.793+dz/2,1.197+dz):
                     add('Rivet '+str((s,k,j,z)),pearl(.038,.026,16),X*center+Y*j*.985+Z*z,FACE)
 
 
-def _keeper(add, rise):
-    # Escutcheon, keyway and winged keeper.
-    shield = [(-.30,.17),(-.295,-.112),(0,-.39),(.295,-.112),(.30,.17),(0,.34)]
-    face = -Y*.969+Z*.857
+def _keeper(add, rise, *, rows=4, shield=None, pin=.234, plume=0.):
+    # Keep the mortise fixed in the shield while extending the hasp up to the vault.
+    dz = COURSE * (rows-4)
+    if shield is None:
+        shield = [(-.30,.17),(-.295,-.112),(0,-.39),(.295,-.112),(.30,.17),(0,.34)]
+    face = -Y*.969+Z*(.857+dz/2)
     add('Lock | escutcheon',escutcheon(shield),face,FACE,False)
-    add('Lock | hasp',brick(.118,.065,.307,.015),-Y*1.0+Z*1.372,I,False)
-    anchor = -Y*.96 + Z*(SPRING + .237*rise)
+    add('Lock | hasp',brick(.118,.065,.307+dz/4,.015),-Y*1.0+Z*(1.372+3*dz/4),I,False)
+    anchor = -Y*.96 + Z*(SPRING + dz + .237*rise)
     add('Lock | top anchor',brick(.141,.094,.049,.015),anchor,I,False)
+    root = .204 + (pin - .234)
     for s in (-1,1):
-        wing(add,'Lock plume '+str(s),face+X*s*.204-Y*.038+Z*.051,
-            (I if s==1 else rz(pi))@FACE,.611)
-        stud(add,'Lock pin '+str(s),face+X*s*.234-Y*.094+Z*.049,FACE,.062)
+        wing(add,'Lock plume '+str(s),face+X*s*root-Y*.038+Z*.051,
+            (I if s==1 else rz(pi))@FACE@rz(plume),.611)
+        stud(add,'Lock pin '+str(s),face+X*s*pin-Y*.094+Z*.049,FACE,.062)
 
-    add('Lock | rose',compass(.307,.045,.39),-Y*1.07+Z*1.393,FACE,False)
-    stud(add,'Lock | rose hinge',-Y*1.118+Z*1.393,FACE,.12)
+    add('Lock | rose',compass(.307,.045,.39),-Y*1.07+Z*(1.393+dz),FACE,False)
+    stud(add,'Lock | rose hinge',-Y*1.118+Z*(1.393+dz),FACE,.12)
 
 
-def _optics(add, pivot, angle):
+def _optics(add, pivot, angle, *, draw=0., reach=0., aperture=1., sight=0.):
     look = X*cos(angle)+Z*sin(angle)
     lens = frame(look,Y)
 
     def body(name, mesh, axial=0, shift=O, smooth=True):
         add(name,mesh,pivot+look*axial+lens@shift,lens,smooth)
 
-    body('Barrel | objective',turn([(0,-1.946),(.088,-1.96),(.122,-1.98),
+    # The three straight drawtubes take equal travel. Move each shoulder with
+    # its molding and knurl. The main tube extends beyond the altitude collar.
+    def station(z):
+        if z > .5:
+            return z + reach
+        return z - draw * sum(z < joint for joint in (-1.75, -1.4, -1.))
+
+    def bore(r, z):
+        return r*aperture if z > 1.282 else r
+
+    profile = [(0,-1.946),(.088,-1.96),(.122,-1.98),
         (.142,-1.97),(.142,-1.911),(.11,-1.886),(.094,-1.856),(.094,-1.639),
         (.172,-1.62),(.172,-1.535),(.146,-1.51),(.146,-1.308),(.214,-1.298),
         (.25,-1.274),(.25,-1.18),(.218,-1.137),(.218,-.918),(.298,-.903),
@@ -358,27 +381,29 @@ def _optics(add, pivot, angle):
         (.357,1.026),(.379,1.09),(.39,1.282),(.478,1.386),(.484,1.71),
         (.513,1.727),(.513,1.805),(.495,1.824),(.442,1.824),(.432,1.812),
         (.432,1.69),(.419,1.681),(.419,1.645),(.398,1.646),(.396,1.569),
-        (.35,1.552),(.28,1.574),(.165,1.597),(0,1.61)],128))
+        (.35,1.552),(.28,1.574),(.165,1.597),(0,1.61)]
+    body('Barrel | objective',turn([(bore(r,z),station(z)) for r,z in profile],128))
     for j,(z,r,w) in enumerate([(-1.847,.095,.014),(-1.534,.17,.017),(-1.167,.24,.018),
             (-.86,.314,.017),(-.77,.298,.019),(.954,.356,.016),(1.08,.383,.021),
             (1.244,.399,.025),(1.39,.477,.02),(1.455,.485,.014),(1.739,.511,.014),
             (1.805,.505,.012)]):
-        body('Barrel lip '+str(j),piping(r,w,w),z)
+        body('Barrel lip '+str(j),piping(bore(r,z),w,w),station(z))
     for k,(z,r,h,count) in enumerate([(-1.576,.173,.034,40),(-1.233,.253,.03,44),
                                       (-.815,.315,.024,56),(1.168,.392,.05,72)]):
-        body('Barrel knurl '+str(k),dial(brick(.012,.011,h,.004),count,r),z,smooth=False)
+        body('Barrel knurl '+str(k),dial(brick(.012,.011,h,.004),count,r),station(z),smooth=False)
     for j in range(16):
         r = lens@rz(j*pi/8)@SIDE
-        add('Hood rose '+str(j),compass(.105,.009,.33),pivot+look*1.58+r[:,2]*.487,r,False)
+        add('Hood rose '+str(j),compass(.105*aperture,.009,.33),
+            pivot+look*station(1.58)+r[:,2]*bore(.487,1.58),r,False)
     body('Altitude collar',band(.322,.042,.171,.016),smooth=False)
     for d in (-1,1):
         body('Collar wire '+str(d),piping(.36,.02,.018),d*.145)
-    _finder(body)
+    _finder(body, rz(sight))
 
 
-def _finder(body):
+def _finder(body, roll):
     # The sight has its own paired mounts, parallel to the main optics.
-    offset = -X*.214+Y*.49
+    offset = roll @ (-X*.214+Y*.49)
     body('Finder',turn([(0,-.663),(.068,-.663),(.075,-.656),(.075,-.61),
         (.051,-.593),(.051,-.44),(.081,-.435),(.082,-.39),(.073,-.378),
         (.073,.33),(.092,.36),(.092,.494),(.084,.504),(.072,.504),
@@ -386,7 +411,7 @@ def _finder(body):
     for j,z in enumerate([-.51,-.029]):
         body('Finder post '+str(j),sweep([offset*.49,offset*.94],.043,segments=16),z)
         body('Finder retainer '+str(j),band(.081,.016,.042,.007,48),z,offset,False)
-        body('Sight screw '+str(j),pearl(.031,.028,20),z,offset+Y*.095)
+        body('Sight screw '+str(j),pearl(.031,.028,20),z,offset+roll@Y*.095)
 
 
 def _fork(add, pivot, divisions):
@@ -409,25 +434,25 @@ def _fork(add, pivot, divisions):
         stud(add,'Altitude lock '+str(d),p+a[:,2]*.109,a,.089)
 
 
-def _tripod(add, ticks):
+def _tripod(add, ticks, *, splay=1.086, lift=0.):
     add('Azimuth spindle', turn([(0,1.32),(.105,1.32),(.14,1.367),(.145,1.452),
         (.315,1.478),(.361,1.51),(.361,1.577),(.323,1.61),(.235,1.636),
-        (.221,1.7),(.325,1.714),(.336,1.768),(.266,1.802),(.214,1.885),(0,1.885)]))
-    add('Azimuth ticks',dial(brick(.013,.009,.024),ticks,.361,1.544),O,I,False)
-    add('Azimuth cuff',piping(.245,.031,.025),Z*1.68)
+        (.221,1.7),(.325,1.714),(.336,1.768),(.266,1.802),(.214,1.885),(0,1.885)]),Z*lift)
+    add('Azimuth ticks',dial(brick(.013,.009,.024),ticks,.361,1.544),Z*lift,I,False)
+    add('Azimuth cuff',piping(.245,.031,.025),Z*(1.68+lift))
 
     for k in range(3):
         rot = rz(pi*.12+k*2*pi/3)
         suffix = ' '+str(k)
-        foot = X*1.086+Z*.09
-        hub = X*.31+Z*1.504
+        foot = X*splay+Z*.09
+        hub = X*.31+Z*(1.504+lift)
         L = np.linalg.norm(hub-foot)
         leg = frame(hub-foot,Y)
         add('Leg'+suffix, section_body([(-.12,-.084),(.12,-.084),(.12,.084),(-.12,.084)],
             [dict(z=0,scale=.4),dict(z=.42,scale=.63),dict(z=L-.14),dict(z=L,scale=.86)],cut=.017),
             rot@foot,rot@leg,False)
         add('Leg foot'+suffix,turn([(0,0),(.073,0),(.10,.027),(.097,.068),(.072,.132),
-                (.062,.144),(0,.144)],32),rot@X*1.086)
+                (.062,.144),(0,.144)],32),rot@X*splay)
         for j,(z,r) in enumerate([(.13,.062),(.632,.087),(L-.165,.123)]):
             add('Leg band'+suffix+str(j),brick(r+.018,r*.8+.016,.034,.021),
                 rot@(foot+leg[:,2]*z),rot@leg,False)

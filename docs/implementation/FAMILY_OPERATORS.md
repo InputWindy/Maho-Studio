@@ -14,6 +14,24 @@
 
 从 `families.dial_space` 导入 `DIAL_SPACE`，用 `families.space.validate_batch(DIAL_SPACE, recipes)` 校验整批。再从 `families.dial` 导入 `emit`，对每个完整配方调用 `emit(put, **recipe)`。例如 `emit(put, petals=8, motif='lotus', heart='eye', accent='pearl', fullness=2)`。固定外径，五轴均必填，回调沿用下文约定。按主瓣数和主孔轮廓判重，改变中心、次孔或饱满度可以调整细节。生成后仍须复核实际造型差异。
 
+## 从 L3 设计单调用九种扩展形态
+
+每种形态单独交付设计单、选项说明和生成入口。原两轴入口仍可回放。新入口固定工作单位，使用四个主轴的联合取值在一批内判重。每轴三档，查菜单时同时读取实际取值。板数、分区数和仰角等字段使用实际值，不能直接传档号。每个形态有 81 组主轴组合，须另外审查视觉差异与实际连通性。
+
+|模块|形态|造型维度|四个主轴|其它造型控制|
+|---|---|---:|---|---|
+|[tracery_v2](../../plugins/blender/families/tracery_v2.py)|twin|6|柱身高度、尖顶、分格、窗肩|冠花瓣数、瓣宽|
+|tracery_v2|broken|5|断口、扇骨分布、主孔、次孔|孔宽|
+|[instruments_v2](../../plugins/blender/families/instruments_v2.py)|armillary|7|支座高度、极轴、分环、翼姿|底座宽度、日球、分区|
+|instruments_v2|casket|7|箱长、壁板层数、盖拱、底足|箍带、锁饰、盖板数|
+|instruments_v2|telescope|7|主筒长度、口径、仰角、脚架展开度|抽筒、架高、寻星镜方位|
+|[flowers_v2](../../plugins/blender/families/flowers_v2.py)|rosette|8|茎高、弯势、花冠尺寸、开合|瓣数、侧苞、叶长、叶形|
+|flowers_v2|bells|8|拱高、伸展、双拱落差、铃数|铃身、口沿、叶长、叶形|
+|flowers_v2|raceme|8|穗高、弯势、侧花位数、侧梗伸展|花径、翼姿、叶长、叶形|
+|[ridges_v2](../../plugins/blender/families/ridges_v2.py)|saddle|7|峰高、倾向、肩峰主次、峰顶剖面|低脊、岩鳍、风化|
+
+从对应模块取 `SPACES[form]` 和 `MENUS[form]`。先用 `families.space.validate_batch(space, recipes)` 检查整批，再逐件调用该模块的 `emit(put, form, **recipe)`。传入完整字段，省略、增添或越界均拒绝。各形态的 `representatives` 可作为首批试制配方。原生回读应保留同名零件的独立身份，检查每个闭壳及整体装配关系。多件装配不要求焊接成单壳，静态检查不代表活动间隙、承重或实物制造验收。
+
 ## 原有统一入口
 
 在 Blender 4.5.13 内将仓库的 `plugins/blender` 加入模块搜索路径，导入 `from families.contract import emit`。调用 `emit(put, familyType, form, count, shape, scale)`，也可直接从对应模块导入 `emit(put, form, count, shape, scale)`。模块导出 `FORMS`。全参数必填。未知族、错误形态、非整数档位、布尔值及越界倍率均报错，不替调用方猜测参数。

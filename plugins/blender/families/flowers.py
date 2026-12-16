@@ -46,7 +46,9 @@ def bead(put, name, center, size, direction=(0, 0, 1), sides=20):
     frame(put, center, basis, size)(name, v, f)
 
 
-def leaf(put, node, angle, lift, length, width, bend, roll, *, blade=False):
+def leaf(put, node, angle, lift, length, width, bend, roll, *, blade=False, breadth=1):
+    # Preserve the rib section as the blade narrows, including its wall thickness.
+    width *= breadth
     # The petiole and midrib share a tangent.
     base = frame(put, node, heading(angle, lift), length)
     x = .12 if not blade else .035
@@ -57,20 +59,22 @@ def leaf(put, node, angle, lift, length, width, bend, roll, *, blade=False):
     def sculpture(t, u):
         vein = ridge(u, .17, .018) + .054 * np.abs(u)**1.35
         ripple = np.sin((t-.25*np.abs(u))*tau*5)*.004*u**2
-        return envelope(t)*(vein + ripple + .013*u*np.cos(8*t))
+        return envelope(t)*(vein + ripple + .013*u*np.cos(8*t))*breadth
     def margin(t, u):
         edge = .02 * np.cos(tau*8*t) * u**3 if not blade else 0.
         return 0*t, envelope(t)*width*(.1*np.sin(t*pi) + edge)
     mesh = sheet(1-x, lambda t: width*envelope(t),
-                 lambda t, u: .0006 + .022*width*envelope(t)*(2-u*u),
+                 lambda t, u: .0006*breadth + .022*width*envelope(t)*(2-u*u),
                  relief=sculpture, outline=margin, twist=roll, bend=bend,
                  segments=(44, 18))
     frame(base, (x-.013, 0, -.012), np.eye(3))('Lamina', *mesh)
 
 
-def foliage(put, path, nodes):
-    for fraction, *blade in nodes:
-        leaf(put, path[round(fraction * (len(path) - 1))], *blade)
+def foliage(put, path, nodes, habit=(1, 1, 1)):
+    extension, breadth, droop = habit
+    for fraction, angle, lift, length, width, bend, roll in nodes:
+        node = path[round(fraction * (len(path) - 1))]
+        leaf(put, node, angle, lift, length*extension, width, bend*droop, roll, breadth=breadth)
 
 
 def calyx(put, count, radius, height, length, width, lift, curl):
@@ -161,14 +165,17 @@ def corolla(flower, count, opening):
                    (r*cos(a+.14),r*sin(a+.14),h+.025*sin(11*a)),.025)
 
 
-def rosette(put, count, opening):
-    main = stem(put, 'Flowering stem', [(0, 0, 0), (.137, -.05, .59),
-                (-.19, .21, .93), (-.205, .023, 1.155)],
+def rosette(put, count, opening, *, height=1, sway=1, bloom=.455,
+            spur=(1, 1), habit=(1, 1, 1)):
+    main = stem(put, 'Flowering stem', [(0, 0, 0), (.137*sway, -.05, .59*height),
+                (-.19*sway, .21, .93*height), (-.205*sway, .023, 1.155*height)],
                 [(0, .025), (.63, .016), (.94, .013), (1, .026)], steps=48, sides=16)
-    flower = frame(put, main[-1], axes((-.135, -.79, .71)), .455)
+    flower = frame(put, main[-1], axes((-.135, -.79, .71)), bloom)
     corolla(flower, count, opening)
-    branch = stem(put, 'Bud spur', [main[17], (.222, -.055, .62), (.375, -.08, .671),
-                  (.442, -.06, .92)], [(0, .014), (1, .009)])
+    reach, rise = spur
+    branch = stem(put, 'Bud spur', [main[17], (.222*reach, -.055, .62*height),
+                  (.375*reach, -.08, (.62+.051*rise)*height),
+                  (.442*reach, -.06, .92*rise*height)], [(0, .014), (1, .009)])
     bud(put, branch[-1], (.25, .074, 1), .289)
     foliage(put, main, [
         (.04, 3.66, 1.05, .67, .385, -1.42, -.65),
@@ -177,7 +184,7 @@ def rosette(put, count, opening):
         (.21, -.88, .85, .46, .414, -1.38, .54),
         (.29, 3.31, 1.09, .546, .376, -1.51, .51),
         (.48, 1.01, .76, .37, .33, -1.13, .22),
-        (.60, 3.86, .64, .297, .315, -1.02, -.51)])
+        (.60, 3.86, .64, .297, .315, -1.02, -.51)], habit)
     foliage(put, branch, [(.54, -.34, .83, .31, .36, -1.45, .62),
                           (.75, 2.2, 1.06, .192, .31, -.59, -.4)])
 
@@ -211,9 +218,9 @@ def bell(put, node, direction, length, phase, opening):
     stamen(flower,(0,0,.082),(0,0,1.17),.054,'Style')
 
 
-def pendant(arc, position, sign, stage, side, opening):
-    extent = .343 - .135*stage
-    lateral = -.106 if side == 0 else .082
+def pendant(arc, position, sign, stage, side, opening, bloom=1, stagger=1):
+    extent = (.343 - .135*stage)*bloom
+    lateral = (-.106 if side == 0 else .082)*stagger
     drop = .182 - .077*stage
     branch = frame(arc, position, np.eye(3))
     path = stem(branch, 'Pedicel', [(0, 0, 0), (.031*sign, .53*lateral, -.035),
@@ -225,26 +232,28 @@ def pendant(arc, position, sign, stage, side, opening):
     bell(branch, path[-1], direction, extent, 1.8*stage+.2*sign, opening)
 
 
-def scape(arc, sign, number, opening):
+def scape(arc, sign, number, opening, *, rise=1, span=1, bloom=1, stagger=1):
     # A longer arch carries the additional pedicels at a similar spacing.
-    spread = sign * (1 + .12*(number-4))
-    path = stem(arc, 'Scape', [(0, 0, 0), (.061*spread, .12, .606),
-                (-.094*spread, .12, 1.528), (.353*spread, .06, 1.535),
-                (.811*spread, 0, 1.542), (1.17*spread, -.055, 1.292),
-                (1.333*spread, -.04, .924)],
+    spread = sign * (span + .12*(number-4))
+    path = stem(arc, 'Scape', [(0, 0, 0), (.061*spread, .12, .606*rise),
+                (-.094*spread, .12, 1.528*rise), (.353*spread, .06, 1.535*rise),
+                (.811*spread, 0, 1.542*rise), (1.17*spread, -.055, 1.292*rise),
+                (1.333*spread, -.04, .924*rise)],
                 [(0, .023), (.41, .016), (.61, .012), (1, .0075)], steps=80, sides=16)
     for j in range(number):
         stage = j/(number-1)
         anchor = path[round((.47+.37*stage)*(len(path)-1))]
-        pendant(arc, anchor, sign, stage, j % 2, opening)
+        pendant(arc, anchor, sign, stage, j % 2, opening, bloom, stagger)
     bud(arc, path[-1], (sign*.436, -.05, -1), .186)
 
 
-def bells(put, count, opening):
+def bells(put, count, opening, *, rise=1, span=1, tier=.795, bloom=1,
+          stagger=1, habit=(1, 1, 1)):
     bead(put, 'Crown', (0, 0, .054), (.064, .057, .096))
-    for sign, size, yaw, height in [(-1, 1, -.14, 1), (1, .92, .13, .795)]:
+    for sign, size, yaw, height in [(-1, 1, -.14, 1), (1, .92, .13, tier)]:
         arc = frame(put, (0, 0, .04), heading(yaw), (size, size, height))
-        scape(arc, sign, count+2, opening)
+        scape(arc, sign, count+2, opening, rise=rise, span=span, bloom=bloom, stagger=stagger)
+    extension, breadth, droop = habit
     for a,b,l,w,c,t in [
             (3.5,1.18,1.04,.229,-1.8,-.75),
             (.33,1.28,.964,.197,-1.63,.38),
@@ -253,7 +262,8 @@ def bells(put, count, opening):
             (2.56,1.26,.891,.193,-1.17,.54),
             (-.265,1.1,.76,.243,-2.04,-.87),
             (3.94,.94,.72,.227,-2.23,.54)]:
-        leaf(put,(.019*cos(a),.019*sin(a),.051),a,b,l,w,c,t,blade=True)
+        leaf(put, (.019*cos(a), .019*sin(a), .051), a, b,
+             l*extension, w, c*droop, t, blade=True, breadth=breadth)
 
 
 def winged(put, point, normal, scale, opening):
@@ -284,10 +294,10 @@ def winged(put, point, normal, scale, opening):
     stamen(flower,(0,.05,.225),(0,.135,.939),.041,'Style')
 
 
-def lateral(put, anchor, angle, stage, opening):
+def lateral(put, anchor, angle, stage, opening, bloom=1, spread=1):
     """Successively younger flowers have shorter pedicels and less open wings."""
-    size = .285 - .174*stage
-    reach = .261 - .21*stage
+    size = (.285 - .174*stage)*bloom
+    reach = (.261 - .21*stage)*spread
     rise = size*(.31 + .352*stage)
     axis = heading(angle)
     arm = frame(put, anchor, axis)
@@ -303,11 +313,12 @@ def lateral(put, anchor, angle, stage, opening):
         bud(arm, path[-1], (1, 0, 1.23+3.08*(stage-.7)), size)
 
 
-def raceme(put, count, opening):
+def raceme(put, count, opening, *, rise=2.017, sway=-.084, bloom=1,
+           spread=1, habit=(1, 1, 1)):
     number = 8 + 2*count
-    height = 2.017 + .12*(number-12)
+    height = rise + .12*(number-12)
     spine = stem(put, 'Rachis', [(0, 0, 0), (-.035, .075, .535),
-                 (.243, .052, height-.559), (-.084, -.016, height)],
+                 (.243, .052, height-.559), (sway, -.016, height)],
                  [(0, .024), (.42, .015), (.68, .011), (1, .006)], steps=84, sides=16)
     foliage(put, spine, [
         (.025, .42, 1.06, .706, .273, -1.47, .58),
@@ -317,15 +328,15 @@ def raceme(put, count, opening):
         (.18, .24, 1.11, .564, .284, -1.36, -.71),
         (.226, 3.34, .911, .457, .259, -1.29, .47),
         (.274, -.933, .81, .352, .252, -.96, .76),
-        (.32, 2.67, 1.15, .316, .21, -1.23, .38)])
+        (.32, 2.67, 1.15, .316, .21, -1.23, .38)], habit)
     for j in range(number):
         stage = j/(number-1)
         # The diminishing internodes alternate in azimuth on the rachis.
         at = .37 + .55*stage + .044*stage*(1-stage)
         sign = 1 if j % 2 else -1
         angle = -pi/2 + sign*(.8 + .21*sin(2.4*j) + .78*stage**3)
-        lateral(put, spine[round(at*(len(spine)-1))], angle, stage, opening)
-    bud(put, spine[-1], spine[-1]-spine[-2], .126)
+        lateral(put, spine[round(at*(len(spine)-1))], angle, stage, opening, bloom, spread)
+    bud(put, spine[-1], spine[-1]-spine[-2], .126*bloom)
 
 
 @operator('l4.flowers')
