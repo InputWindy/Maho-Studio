@@ -1,6 +1,10 @@
-# Blender 建模速查 · L1–L3
+# Blender 建模速查 · L1–L4
 
 从仓库根目录运行时先 `import sys`，再 `sys.path.insert(0, "plugins/blender")`。按标题导入，如 `from components.curves import curve_member`。点为 XYZ，角用弧度。网格 `(V,F)` 为 N×3 点和从零编号的多边形索引序列，切片前用 `np.asarray(V)`。环不重抄首点。下列链接各含一个独立短例。
+
+## [资产族](model-examples/family.md) · families.contract
+
+用 `emit(put, familyType, form, count, shape, scale)` 选择窗饰、陈设、花序或山脊。数量和造型各三档，统一倍率 0.25 到 4。见[形态与参数表](FAMILY_OPERATORS.md)。
 
 ## [沿线成形](model-examples/curve.md) · components.curves / structure.paths
 
