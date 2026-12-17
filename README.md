@@ -17,6 +17,7 @@
 - [资产复用规划](docs/implementation/ASSET_REUSE.md)合并相同需求，核对目录来源和授权，记录缺件认领。装配后可[验证父子关系和世界变换](docs/implementation/ASSEMBLY_HIERARCHY.md)。
 - [程序化道具](docs/implementation/PROP_RECIPE.md)从配方构建可编辑候选并独立回读。对现有工程可做[局部材质修订](docs/implementation/MATERIAL_REVISION.md)和[批量复拍](docs/implementation/BATCH_PROOFS.md)。
 - [建模速查](docs/implementation/MODEL_QUICK.md)按需打开一个短例。通用建模覆盖 [L1 几何与变形](docs/implementation/SCULPT_OPERATORS.md)、[L2 路径与布置](docs/implementation/STRUCTURE_OPERATORS.md)、[L3 构件与装配](docs/implementation/COMPONENT_OPERATORS.md)、[L4 资产族](docs/implementation/FAMILY_OPERATORS.md)。用[独立检查](docs/implementation/COMPONENT_INSPECTION.md)核对重开后的网格。
+- [材质 L1](docs/implementation/SURFACE_GRAPH.md) 构建可编辑的着色节点，[材质 L2](docs/implementation/SURFACE_LAYERS.md) 组合投射、色带、微表面、组织、排线与薄层透光等十二项效果。[材质 L3](docs/implementation/SURFACE_RECIPES.md) 按部件语义绑定配方并组合表面效果，[表面坐标](docs/implementation/SURFACE_CHARTS.md) 将纹理对准形体。[材质 L4](docs/implementation/SURFACE_FAMILY.md) 复用已验证的角色、坐标和着色图，按约束批量规划并绑定材质变体。
 - [植物同族工序](docs/implementation/BOTANY_OPERATORS.md)提供可独立调用的采样、曲面、色素、姿态与图册工具。[天穹常春藤](docs/implementation/SKYVEIN_FAMILY.md)另有依赖核准母件的专用流程。
 - [轻量审片](docs/implementation/PROOF_SHEETS.md)直接读取已有复拍证据，生成分页面板，复审时可仅显示新增或改变的项目。运行 `npm run studio:sheets -- --help` 查看参数。
 - [算子用量报告](docs/implementation/OPERATOR_TOKEN_HOTSPOTS.md)按委派回合汇总已有日志中的 token 用量。运行 `npm run profile:operators -- --help` 查看参数。
